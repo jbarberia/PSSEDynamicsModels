@@ -7,7 +7,7 @@ def salida(doc, c, puerto):
     """ENTERO, TEXTO o REAL."""
     if c.tipo == "CONSTANTE":
         v, t = c.params["VALOR"].strip(), c.params["TIPO"]
-        fila = next((f for f in doc.icon if f.nombre == v.upper()), None)
+        fila = next((f for f in doc.icon + doc.icon_propios() if f.nombre == v.upper()), None)
         if texto_de(v) is not None or fila and texto_de(fila.valor) is not None:
             return "TEXTO"
         return "ENTERO" if t == "ENTERO" or t == "AUTO" and fila else "REAL"

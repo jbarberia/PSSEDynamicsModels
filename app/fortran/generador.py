@@ -116,6 +116,11 @@ class _Generador:
                         real(self.valor[f.nombre])
                 except (ValueError, OverflowError):
                     self.error("%s %s: valor no válido «%s»" % (clase, f.nombre, f.valor))
+        for n, k in enumerate(self.q.guarda, len(doc.icon)):          # los datos del equipo se usan como un ICON más
+            if "EQ_" + k in self.lugar:
+                self.error("«EQ_%s» no se puede usar en la planilla: es un dato del equipo" % k)
+            self.lugar["EQ_" + k] = ("ICON", n)
+            self.valor["EQ_" + k] = int(self.sitio[k]) if CAMPOS[k].clase == "barra" else str(self.sitio[k])
         self._mal_planilla = len(self.mensajes) > antes
 
     def _es_texto(self, nombre):
@@ -202,7 +207,7 @@ class _Generador:
             if c.tipo in ("MAXIMO", "MINIMO") and c.params["ENTRADAS"].strip() not in list("2345678"):
                 self.error("%s: la cantidad de entradas va de 2 a 8" % c.id, c.id)
         for n in self.lugar:
-            if n not in usados:
+            if n not in usados and n not in ["EQ_" + k for k in self.q.guarda]:
                 self.aviso("%s %s no se usa en el diagrama" % (self.lugar[n][0], n))
 
     def _mensaje(self, c, tipo=None):

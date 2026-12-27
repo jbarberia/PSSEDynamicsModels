@@ -5,9 +5,9 @@
  "descripcion": "Sobrecarga de un transformador: temporiza, dispara una maquina y avisa",
  "psse": 36,
  "lugar": {
-  "BARRA": "1",
-  "BARRA2": "2",
-  "BARRA3": "3",
+  "BARRA": "2092",
+  "BARRA2": "2692",
+  "BARRA3": "2693",
   "ID": "1",
   "NOMBRE": "EQUIPO",
   "RS": "1",
@@ -39,50 +39,50 @@
    }
   },
   {
-   "id": "KIBUS",
+   "id": "TRAFO_BARRA",
    "tipo": "CONSTANTE",
    "x": -14,
    "y": -6,
    "rot": 0,
    "espejo": false,
    "params": {
-    "VALOR": "IBUS",
+    "VALOR": "EQ_BARRA",
     "TIPO": "AUTO"
    }
   },
   {
-   "id": "KJBUS",
+   "id": "TRAFO_BARRA2",
    "tipo": "CONSTANTE",
    "x": -14,
    "y": -2,
    "rot": 0,
    "espejo": false,
    "params": {
-    "VALOR": "JBUS",
+    "VALOR": "EQ_BARRA2",
     "TIPO": "AUTO"
    }
   },
   {
-   "id": "KKBUS",
+   "id": "TRAFO_BARRA3",
    "tipo": "CONSTANTE",
    "x": -14,
    "y": 2,
    "rot": 0,
    "espejo": false,
    "params": {
-    "VALOR": "KBUS",
+    "VALOR": "EQ_BARRA3",
     "TIPO": "AUTO"
    }
   },
   {
-   "id": "KCKT",
+   "id": "TRAFO_ID",
    "tipo": "CONSTANTE",
    "x": -14,
    "y": 6,
    "rot": 0,
    "espejo": false,
    "params": {
-    "VALOR": "CKT",
+    "VALOR": "EQ_ID",
     "TIPO": "AUTO"
    }
   },
@@ -420,46 +420,26 @@
  "con": [
   {
    "nombre": "IMAX",
-   "valor": "720",
+   "valor": "610",
    "unidad": "A",
    "descripcion": "Umbral"
   },
   {
    "nombre": "PT",
-   "valor": "0.5",
+   "valor": "2",
    "unidad": "s",
    "descripcion": "Temporizado"
   }
  ],
  "icon": [
   {
-   "nombre": "IBUS",
-   "valor": "1",
-   "descripcion": "Barra del arrollamiento"
-  },
-  {
-   "nombre": "JBUS",
-   "valor": "2",
-   "descripcion": "Otra barra"
-  },
-  {
-   "nombre": "KBUS",
-   "valor": "3",
-   "descripcion": "Tercera barra"
-  },
-  {
-   "nombre": "CKT",
-   "valor": "'1'",
-   "descripcion": "Circuito"
-  },
-  {
    "nombre": "MBUS",
-   "valor": "2000",
+   "valor": "2693",
    "descripcion": "Barra de la maquina"
   },
   {
    "nombre": "MID",
-   "valor": "'5'",
+   "valor": "'2'",
    "descripcion": "Maquina"
   }
  ],

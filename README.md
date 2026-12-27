@@ -64,6 +64,12 @@ Lo que conviene saber (medido en las dos versiones):
 - **Generador eólico propio (101):** funciona con un control eléctrico propio, no con REECA1. Un control propio con REGCA1 sí funciona.
 - **Señales entre modelos eólicos:** PSSE 36 no las pone en cero; si ningún modelo escribe, por ejemplo, la velocidad de la turbina, el que la lee recibe cualquier valor.
 
+## Datos del equipo
+
+PSSE no le pasa al modelo las barras de su rama o transformador. El editor las toma de «Datos del modelo… > Dónde se conecta» y las agrega como ICON al final del .dyr.
+En los bloques se usan como un ICON más, con los nombres `EQ_BARRA`, `EQ_BARRA2`, `EQ_BARRA3` y `EQ_ID`: no hace falta cargarlas otra vez en la planilla.
+Si el .dyr se corrige a mano, van los mismos valores en el primer renglón y en esos ICON.
+
 ## Temporizadores
 
 El bloque **Temporizador** (Master > Digitales) funciona como los de un PLC. Una entrada está activa si vale más de 0,5; Q vale 0 o 1 y ET es el tiempo contado, en segundos.

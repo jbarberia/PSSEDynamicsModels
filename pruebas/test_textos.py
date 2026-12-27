@@ -1,5 +1,7 @@
 """ICON de texto: planilla, código, .dyr y llegada a los bloques de Fortran."""
 import modelos
+import os
+
 import pytest
 from PyQt5.QtWidgets import QApplication
 
@@ -165,3 +167,21 @@ def test_planilla():
     with pytest.raises(ValueError):
         c.escribir(0, 2, "ABC")
     assert texto_de("ABC") is None
+
+
+@pytest.mark.parametrize("version", (34, 36))
+def test_los_datos_del_equipo_se_cargan_una_sola_vez(version):
+    d = Documento.abrir(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ejemplos", "SOBRECAR.json"))
+    d.lugar.update(BARRA="70", BARRA2="80", BARRA3="90", ID="T1")
+    r = generar(d, version)
+    assert not r.mensajes
+    dyr = r.dyr.split()
+    assert dyr[:5] == ["70", "'USR3WT'", "80", "90", "'T1'"] and dyr[8:12] == ["6", "2", "0", "7"]
+    assert dyr[14:18] == ["70", "80", "90", "'T1'"] and [dyr.count(x) for x in ("70", "80", "90", "'T1'")] == [2] * 4       # encabezado e ICON
+    lee = "GET_ICON(%s)" if version == 36 else "ICON(%s)"
+    assert "CALL BLQ_MIDE(2, %s, %s, %s, " % tuple(lee % ("M+%d" % n) for n in (2, 3, 4)) in r.codigo
+    d.icon.append(FilaIcon("EQ_ID", "1"))
+    assert any("EQ_ID" in m.texto and m.nivel == "error" for m in generar(d, version).mensajes)
+    d.icon.pop()
+    d.clase = "OBAR"                          # una barra no lleva esos datos
+    assert any("EQ_BARRA2" in m.texto for m in generar(d, version).mensajes)

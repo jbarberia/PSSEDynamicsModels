@@ -133,7 +133,7 @@ class Propiedades(QDialog):
         self.campos, self.filas = {}, {}
         self.abrir = False                 # True: además de aceptar, abrir el interior del bloque
         partes = QTabWidget()
-        nombres = [x.nombre for x in doc.con + doc.icon]
+        nombres = [x.nombre for x in doc.con + doc.icon + doc.icon_propios()]
         for p in self.c.bloque.parametros:
             v = self.c.params[p.nombre]
             caja = None
@@ -151,7 +151,7 @@ class Propiedades(QDialog):
             if p.clase in ("opcion", "icon"):
                 w = QComboBox()
                 des = {"ENTRADA": ENTRADAS, "SALIDA": SALIDAS}.get(self.c.tipo, {})
-                ops = p.opciones if p.clase == "opcion" else [x.nombre for x in doc.icon]
+                ops = p.opciones if p.clase == "opcion" else [x.nombre for x in doc.icon + doc.icon_propios()]
                 if p.nombre == "SENAL" and de_clase(self.c.tipo, doc.clase):         # sólo las de la clase del modelo
                     ops = de_clase(self.c.tipo, doc.clase)
                     ops += [] if v in ops else [v]
@@ -161,7 +161,7 @@ class Propiedades(QDialog):
                     w.addItem("%s: %s" % (o, des[o].descripcion) if o in des else PROPIOS.get(self.c.tipo, {}).get(o) or NOMBRES.get(o, o), o)
                 w.setCurrentIndex(w.findData(v))
                 w.currentIndexChanged.connect(self._mira)
-                if p.clase == "icon" and not doc.icon:
+                if p.clase == "icon" and not w.count():
                     w.setPlaceholderText("La planilla no tiene ICON")
             else:
                 w = Puntos(v) if p.clase == "puntos" else QLineEdit(v)
@@ -243,7 +243,7 @@ class Propiedades(QDialog):
         self.abrir = self.result() == QDialog.Accepted
 
     def _faltan(self):
-        hay = {x.nombre for x in self.doc.con + self.doc.icon}
+        hay = {x.nombre for x in self.doc.con + self.doc.icon + self.doc.icon_propios()}
         r = []
         for p in self.c.bloque.parametros:
             if p.clase in ("expresion", "puntos") and self.filas[p.nombre].isEnabled():
@@ -349,10 +349,13 @@ class DatosModelo(QDialog):
         self.aviso.setStyleSheet("color:#8a5a00")
         f.addRow(self.aviso)
         f.addRow(QLabel("Dónde se conecta (para el .dyr):"))
+        self.usar = QLabel()
+        self.usar.setWordWrap(True)
         self.campos, self.rotulos = {}, {}
         for k, c in CAMPOS.items():
             self.campos[k], self.rotulos[k] = QLineEdit(doc.lugar[k]), QLabel(c.titulo)
             f.addRow(self.rotulos[k], self.campos[k])
+        f.addRow(self.usar)
         self.nota = QLabel()
         self.nota.setWordWrap(True)
         f.addRow(self.nota)
@@ -373,6 +376,9 @@ class DatosModelo(QDialog):
         for k in self.campos:
             for w in (self.campos[k], self.rotulos[k]):
                 w.setVisible(k in self._usados())
+        q = EQUIPOS[CLASES[self.clase.currentData()].equipo].guarda
+        self.usar.setText("Los bloques los pueden usar como %s: no hace falta cargarlos otra vez en la planilla." % ", ".join("EQ_" + k for k in q))
+        self.usar.setVisible(bool(q))
         t = NOTAS.get(self.clase.currentData(), "")
         self.aviso.setText(t)
         self.aviso.setVisible(bool(t))

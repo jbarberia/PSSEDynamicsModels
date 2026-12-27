@@ -5,7 +5,7 @@ import re
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 
-from ..catalogo import BLOQUES, CAMPOS, CLASES, TIMERS, Puerto, de_clase, definido, lista
+from ..catalogo import BLOQUES, CAMPOS, CLASES, EQUIPOS, TIMERS, Puerto, de_clase, definido, lista
 from .expresiones import nombres_param, renombrar
 
 FORMATO = 2
@@ -463,6 +463,13 @@ class Documento:
         if not o.es_bloque:                        # un interior recién usa sus definiciones cuando se lo comparte
             o.ordenar_var()
         return o
+
+    def icon_propios(self):
+        """Los ICON que agrega el generador con los datos del equipo que PSSE no le pasa al modelo: se pueden usar como los de la planilla."""
+        if self.clase not in CLASES:              # el interior de un bloque
+            return []
+        q = EQUIPOS[CLASES[self.clase].equipo]
+        return [FilaIcon("EQ_" + k, self.lugar[k] if CAMPOS[k].clase == "barra" else "'%s'" % self.lugar[k], CAMPOS[k].titulo) for k in q.guarda]
 
     def guardar(self, ruta):
         temporal = ruta + ".tmp"
