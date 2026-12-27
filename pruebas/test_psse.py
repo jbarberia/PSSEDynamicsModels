@@ -10,7 +10,8 @@ from app.ensayo import medidas
 from app.interfaz.ventana import Ventana
 
 app = QApplication.instance() or QApplication([])
-psse = pytest.mark.skipif(not os.path.isdir(r"C:\Program Files\PTI\PSSE36\36.6"), reason="sin PSSE 36")
+def psse(f):
+    return pytest.mark.psse(pytest.mark.skipif(not os.path.isdir(r"C:\Program Files\PTI\PSSE36\36.6"), reason="sin PSSE 36")(f))
 
 
 def corre(p, segundos=110):

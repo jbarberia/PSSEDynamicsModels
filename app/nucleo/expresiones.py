@@ -54,7 +54,7 @@ def nombres_param(p, texto):
 def real(v):
     """Número real en Fortran, sin perder cifras."""
     t = repr(float(v)).upper()
-    if t in ("INF", "-INF", "NAN"):
+    if not abs(float(v)) < 3.4e38:             # el rango de REAL; también descarta NAN
         raise ErrorExpresion("número fuera de rango")
     if "E" in t and "." not in t:
         t = t.replace("E", ".0E")

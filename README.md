@@ -95,7 +95,8 @@ del modelo sin que la red intervenga. Usa una versión de ensayo del modelo, apa
 `app/nucleo` (documento, redes, expresiones), `app/catalogo` (bloques y señales), `app/fortran` (generador), `app/ensayo` (corridas en PSSE), `app/interfaz`.
 
 ```
-py -3.14 -m pytest -q pruebas          interfaz, núcleo y cuatro pruebas con PSSE
+py -3.14 -m pytest -q pruebas -m "not psse"   todo lo que no necesita PSSE (30 s): núcleo, código, interfaz y panel
+py -3.14 -m pytest -q pruebas -m psse         cuatro pruebas del panel con PSSE de verdad (2 min)
 py -3.14 pruebas/psse/validar.py       contra SEXS, TGOV1 e IEEET1 (con y sin saturación), en 34 y 36
 py -3.14 pruebas/psse/propios.py       maniobras del Fortran del usuario contra las externas, y versión de ensayo
 py -3.14 pruebas/psse/funciones.py     funciones de transferencia contra cuentas propias (después de validar.py)

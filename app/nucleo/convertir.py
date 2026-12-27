@@ -79,8 +79,10 @@ def convertir(doc, ids, nombre, descripcion=""):
                     **{f.nombre: f.nombre for f in sub.con + sub.icon})
     _despejar(doc, b)
     for n, g in grupos.items():                     # el bloque ocupa en los grupos el lugar de lo que reemplaza
-        if n in doc.grupos and set(g) & set(comps):
-            doc.grupos[n].append(b.id)
+        if set(g) & set(comps):
+            queda = [i for i in g if i in doc.componentes or i in doc.cables] + [b.id]
+            if len(queda) > 1:
+                doc.grupos[n] = queda
     pin = {p.nombre: (p.x, p.y) for p in b.puertos()}
     for r in borde:
         for q in _islas(doc, quedan[r], cables[r]):
