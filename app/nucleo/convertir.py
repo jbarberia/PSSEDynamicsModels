@@ -12,7 +12,7 @@ def convertir(doc, ids, nombre, descripcion=""):
     if nombre in doc.bloques:
         raise ValueError("Ya existe un bloque «%s»" % nombre)
     comps = [i for i in doc.componentes if i in ids]
-    if not comps:
+    if all(doc.componentes[i].tipo == "NOTA" for i in comps):
         raise ValueError("Elegir al menos un componente")
     if any(doc.componentes[i].tipo in ("PUERTO_E", "PUERTO_S") for i in comps):
         raise ValueError("Las entradas y salidas de bloque no se pueden incluir")

@@ -3,13 +3,14 @@ import re
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QPushButton, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                             QPlainTextEdit, QPushButton, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, NOTAS, SALIDAS, de_clase, lista
 from ..nucleo import ErrorExpresion, FilaCon, traducir
 from ..nucleo.expresiones import constante, nombres_param, puntos, texto_de
 from ..fortran.propio import RESERVADOS
 from .codigo import Codigo
+from .dibujo import alto_nota
 from .planilla import Tabla
 
 NOMBRES = {"SI": "Sí", "NO": "No", "E*SE": "E · SE(E)", "SE": "SE(E)", "CUADRATICA": "Cuadrática: B (E − A)² / E",
@@ -25,6 +26,7 @@ PROPIOS = {                                # textos que dependen del bloque
     "TIMER": {"TON": "TON: Q se pone cuando SET lleva PT segundos seguidos", "TOF": "TOF: Q sigue a SET y se apaga PT segundos después",
               "TP": "TP: al subir SET, Q da un pulso de PT segundos", "TONR": "TONR: suma el tiempo con SET puesto; se borra con RESET",
               "PULSO": "SET/RESET: un pulso en SET arranca la cuenta, y sólo RESET la para"},
+    "NOTA": {"AMARILLO": "Amarillo", "VERDE": "Verde", "CELESTE": "Celeste", "ROSA": "Rosa", "GRIS": "Gris"},
     "CONSTANTE": {"AUTO": "Lo que es: un ICON, entero o texto; lo demás, real", "REAL": "Real", "ENTERO": "Entero"},
     "A_ENTERO": {"REDONDEA": "Redondea al más cercano", "TRUNCA": "Saca los decimales", "ABAJO": "Al entero de abajo", "ARRIBA": "Al entero de arriba"},
     "MENSAJE": {"SUBE": "Una vez, cuando ACTIVA pasa a 1", "CAMBIA": "Cada vez que ACTIVA cambia", "MIENTRAS": "En todos los pasos con ACTIVA en 1"},
@@ -60,6 +62,27 @@ class EditorCodigo(Codigo):
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Tab:
             self.insertPlainText("   ")
+        else:
+            super().keyPressEvent(e)
+
+
+class TextoNota(QPlainTextEdit):
+    """Texto de una nota. Se usa como un QLineEdit; Ctrl+Enter acepta."""
+
+    def __init__(self, texto):
+        super().__init__(texto)
+        self.setMinimumHeight(140)
+        self.selectAll()
+
+    def text(self):
+        return self.toPlainText()
+
+    def setText(self, t):
+        self.setPlainText(t)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and e.modifiers() & Qt.ControlModifier:
+            self.window().accept()
         else:
             super().keyPressEvent(e)
 
@@ -129,7 +152,12 @@ class Propiedades(QDialog):
         self.setMinimumWidth(460)
         f = QFormLayout(self)
         self.nombre = QLineEdit(id)
-        f.addRow("Nombre", self.nombre)
+        if self.c.tipo == "NOTA":
+            self.nombre.setParent(self)
+            self.nombre.hide()
+            self.setWindowTitle("Nota")
+        else:
+            f.addRow("Nombre", self.nombre)
         self.campos, self.filas = {}, {}
         self.abrir = False                 # True: además de aceptar, abrir el interior del bloque
         partes = QTabWidget()
@@ -137,6 +165,8 @@ class Propiedades(QDialog):
         for p in self.c.bloque.parametros:
             v = self.c.params[p.nombre]
             caja = None
+            if p.clase == "oculto":
+                continue
             if p.clase == "codigo":
                 w = self.campos[p.nombre] = self.filas[p.nombre] = EditorCodigo(v)
                 w.cambio.connect(self._mira)
@@ -164,7 +194,7 @@ class Propiedades(QDialog):
                 if p.clase == "icon" and not w.count():
                     w.setPlaceholderText("La planilla no tiene ICON")
             else:
-                w = Puntos(v) if p.clase == "puntos" else QLineEdit(v)
+                w = Puntos(v) if p.clase == "puntos" else TextoNota(v) if p.clase == "nota" else QLineEdit(v)
                 w.textChanged.connect(self._mira)
                 if p.clase in ("expresion", "puntos"):
                     if p.clase == "expresion":
@@ -212,6 +242,8 @@ class Propiedades(QDialog):
         f.addRow(b)
         self.nombre.textChanged.connect(self._mira)
         self._mira()
+        if self.c.tipo == "NOTA":
+            self.campos["TEXTO"].setFocus()
 
     def valor(self, n):
         w = self.campos[n]
@@ -305,6 +337,8 @@ class Propiedades(QDialog):
         for n in faltan:
             v, d = self.nuevos.get(n, ("0.0", ""))
             self.doc.con.append(FilaCon(n, v, "", d))
+        if self.c.tipo == "NOTA":          # si el texto no entra, la nota crece
+            self.c.params["ALTO"] = str(max(int(self.c.params["ALTO"]), alto_nota(self.c)))
         super().accept()
 
 

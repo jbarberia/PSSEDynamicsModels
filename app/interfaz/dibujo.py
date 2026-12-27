@@ -1,6 +1,6 @@
 """Dibujo de componentes y cables. Un paso de grilla son 10 unidades de escena."""
 from PyQt5.QtCore import QPointF, QRectF, Qt
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen, QPolygonF, QTextLayout, QTextOption
 
 from ..nucleo.documento import girar
 from ..nucleo.expresiones import ErrorExpresion, constante, puntos
@@ -18,6 +18,8 @@ COLOR = {"Digitales": QColor("#eaf6fb"), "Señales": QColor("#eaf3ec"), "Aritmé
 def rect(c):
     """Rectángulo del cuerpo en escena."""
     a, h = c.bloque.medidas(c.params)
+    if c.tipo == "NOTA":                   # no gira: el texto se tiene que poder leer
+        return QRectF(c.x * G, c.y * G, a * G, h * G)
     x0, y0, x1, y1 = -a / 2, -h / 2, a / 2, h / 2
     if c.tipo == "SCOPE":
         x0, y0, x1, y1 = -2, -5, 2, -2
@@ -30,6 +32,8 @@ def rect(c):
 
 def zona(c):
     """Todo lo que ocupa el componente, incluidos el nombre y los puertos."""
+    if c.tipo == "NOTA":
+        return rect(c).adjusted(-3, -3, 3, 3)
     r = rect(c).adjusted(-6, -16, 6, 14)
     for p in c.puertos():
         r = r.united(QRectF(p.x * G - 4, p.y * G - 4, 8, 8))
@@ -84,7 +88,59 @@ def _puntos(texto):
     return r if all(v is not None for xy in r for v in xy) else [(0, 0), (0.25, 0.12), (0.55, 0.62), (0.8, 0.9), (1, 1)]
 
 
+NOTA = {"AMARILLO": QColor("#fff3a8"), "VERDE": QColor("#d8f0c8"), "CELESTE": QColor("#d3e9fa"), "ROSA": QColor("#fadbe3"), "GRIS": QColor("#e9ebee")}
+DOBLEZ = 12
+
+
+def _para_texto(r):
+    return r.adjusted(8, 6, -8, -6)
+
+
+def esquina(c):
+    """Doblez de la nota: de ahí se agranda."""
+    r = rect(c)
+    return QRectF(r.right() - DOBLEZ, r.bottom() - DOBLEZ, DOBLEZ, DOBLEZ)
+
+
+def _renglones(c):
+    """Texto de la nota ya partido entre palabras (dentro de una sólo si no entra entera), y su alto."""
+    t = QTextLayout(c.params["TEXTO"].replace("\n", "\u2028"), _fuente(12))
+    opcion = QTextOption()
+    opcion.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+    t.setTextOption(opcion)
+    ancho, y = _para_texto(rect(c)).width(), 0.0
+    t.beginLayout()
+    while (linea := t.createLine()).isValid():
+        linea.setLineWidth(ancho)
+        linea.setPosition(QPointF(0, y))
+        y += linea.height()
+    t.endLayout()
+    return t, y
+
+
+def alto_nota(c):
+    """Alto, en pasos de grilla, que hace falta para que se vea todo el texto."""
+    return int(-(-(_renglones(c)[1] + 12) // G))
+
+
+def nota(p, c, elegido=False):
+    r = rect(c)
+    fondo = NOTA.get(c.params["COLOR"], NOTA["AMARILLO"])
+    p.setPen(QPen(SELECCION if elegido else fondo.darker(125), 2 if elegido else 1))
+    p.setBrush(fondo)
+    p.drawPolygon(QPolygonF([r.topLeft(), r.topRight(), r.bottomRight() - QPointF(0, DOBLEZ), r.bottomRight() - QPointF(DOBLEZ, 0), r.bottomLeft()]))
+    p.setBrush(fondo.darker(118))
+    p.drawPolygon(QPolygonF([r.bottomRight() - QPointF(0, DOBLEZ), r.bottomRight() - QPointF(DOBLEZ, 0), r.bottomRight() - QPointF(DOBLEZ, DOBLEZ)]))
+    p.save()
+    p.setClipRect(r, Qt.IntersectClip)
+    p.setPen(QColor("#33363b"))
+    _renglones(c)[0].draw(p, _para_texto(r).topLeft())
+    p.restore()
+
+
 def componente(p, c, elegido=False, mal=False):
+    if c.tipo == "NOTA":
+        return nota(p, c, elegido)
     r = rect(c)
     q = c.params
     linea = QPen(SELECCION if elegido else MAL if mal else TINTA, 2 if elegido or mal else 1.4)
@@ -296,6 +352,9 @@ def diagrama(p, doc, redes, elegidos=(), con_error=()):
             p.setBrush(QColor(238, 243, 251, 90))
             p.drawRoundedRect(r, 6, 6)
             _texto(p, QRectF(r.left() + 8, r.top() + 2, max(r.width() - 16, 20), 14), n, 11, TENUE, Qt.AlignLeft | Qt.AlignVCenter)
+    for i, c in doc.componentes.items():
+        if c.tipo == "NOTA":               # detrás de los cables y los bloques
+            nota(p, c, i in elegidos)
     lleva = tipos(doc, redes)
     color = lambda r: TIPO.get(lleva.get(r), CABLE)
     for i, c in doc.cables.items():
@@ -303,6 +362,8 @@ def diagrama(p, doc, redes, elegidos=(), con_error=()):
     for xy in redes.nodos:
         nodo(p, xy)
     for i, c in doc.componentes.items():
+        if c.tipo == "NOTA":
+            continue
         componente(p, c, i in elegidos, i in con_error)
         for u in c.puertos():
             r = redes.red_de[(i, u.nombre)]

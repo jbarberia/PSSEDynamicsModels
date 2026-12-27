@@ -79,6 +79,7 @@ class Ventana(QMainWindow):
         accion(m, "Seleccionar todo", lambda: self._editar("elegir_todo", "selectAll"), "Ctrl+A")
         m.addSeparator()
         self.a_cable = accion(m, "Cable", lambda si: self._lienzo() and self._lienzo().poner_modo_cable(si), "Ctrl+W", True)
+        nota = accion(m, "Nota", lambda: self._lienzo() and self._lienzo().nueva_nota(), "Ctrl+T")
         girar = accion(m, "Girar", lambda: self._lienzo() and self._lienzo().girar(), "Ctrl+R")
         accion(m, "Espejar", lambda: self._lienzo() and self._lienzo().girar(True), "Ctrl+M")
         accion(m, "Agrupar…", lambda: self._lienzo() and self._lienzo().agrupar(), "Ctrl+G")
@@ -94,7 +95,7 @@ class Ventana(QMainWindow):
         t = self.addToolBar("Principal")
         t.setMovable(False)
         t.setContextMenuPolicy(Qt.PreventContextMenu)
-        for a in (nuevo, abrir, guardar, None, des, reh, None, self.a_cable, girar, todo):
+        for a in (nuevo, abrir, guardar, None, des, reh, None, self.a_cable, nota, girar, todo):
             t.addSeparator() if a is None else t.addAction(a)
 
     def ayuda(self):
@@ -111,6 +112,7 @@ class Ventana(QMainWindow):
             "<b>Bloques propios:</b> Ctrl+B convierte lo elegido en un bloque. Con doble clic se cambian sus datos y con «Abrir el bloque» se "
             "entra. Clic derecho > Guardar en Master lo deja para otros modelos.",
             "<b>Fortran:</b> el bloque «Fortran del usuario» lleva una subrutina escrita a mano; ahí se elige si corre en MODE 2, MODE 3 o T-ENTRY.",
+            "<b>Notas:</b> Ctrl+T pone una nota donde está el mouse. Doble clic cambia el texto y el color; de la esquina doblada se agranda.",
             "<b>Pruebas:</b> la pestaña de abajo compila el modelo, lo corre en PSSE y grafica la respuesta.")))
 
     # ---- acciones ----------------------------------------------------------------------------------------------------

@@ -20,7 +20,7 @@ from .orden import LazoAlgebraico, lazo, ordenar
 Resultado = namedtuple("Resultado", "codigo dyr mensajes senales finales")   # senales: [(texto, id)] de cada salida
 #                                                                     del diagrama; finales: números (desde 1) de las que van a PSSE
 FORMAS = ("escalon", "rampa", "pulso", "seno")
-PASIVOS = ("ETIQUETA",)
+PASIVOS = ("ETIQUETA", "NOTA")
 FUENTES = ("ENTRADA", "BARRA", "RAMA")      # lo que se mide en PSSE
 RESERVADOS = {"REVISA", "SATURA", "INV_SATURA", "CONTROL_SATURA", "TABLA", "INV_TABLA", "CONTROL_TABLA", "PRUEBA", "TXT_REAL", "TXT_ENTERO"} | {"AVISA", "INYECTA", "ARRANCA"} | set(R.FUNCIONES) | P.RUTINAS   # subprogramas propios
 

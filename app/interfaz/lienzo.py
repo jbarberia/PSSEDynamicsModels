@@ -7,7 +7,7 @@ from PyQt5.QtGui import QColor, QCursor, QDrag, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication, QGraphicsScene, QGraphicsView, QInputDialog, QMenu, QMessageBox
 
 from .. import biblioteca
-from ..catalogo import BLOQUES, FAMILIAS
+from ..catalogo import BLOQUES, FAMILIAS, NOTA_MIN
 from ..nucleo import Documento, Redes
 from ..nucleo.convertir import convertir
 from ..nucleo.documento import girar, ortogonal, simplificar
@@ -43,6 +43,7 @@ class Lienzo(QGraphicsView):
         self._mouse = QPointF()
         self._arrastre = None              # (punto de grilla inicial, documento inicial, desplazamiento)
         self._marco = None
+        self._estira = None                # (nota, ancho y alto al empezar)
         self._mano = None
         self.poner(doc)
 
@@ -91,14 +92,20 @@ class Lienzo(QGraphicsView):
 
     def _en(self, q):
         """Id del componente o cable bajo el punto, o None."""
-        for i, c in reversed(list(self.doc.componentes.items())):
+        notas = [(i, c) for i, c in self.doc.componentes.items() if c.tipo == "NOTA"]
+        for i, c in reversed([x for x in self.doc.componentes.items() if x not in notas]):
             if D.rect(c).adjusted(-3, -3, 3, 3).contains(q):
                 return i
         for i, c in self.doc.cables.items():
             for a, b in zip(c.puntos, c.puntos[1:]):
                 if QRectF(QPointF(a[0] * G, a[1] * G), QPointF(b[0] * G, b[1] * G)).normalized().adjusted(-4, -4, 4, 4).contains(q):
                     return i
-        return None
+        return next((i for i, c in reversed(notas) if D.rect(c).contains(q)), None)        # están detrás de todo
+
+    def _en_esquina(self, q):
+        """La nota de la que se puede tirar para cambiarle el tamaño, o None."""
+        i = None if self.solo_lectura or self.modo_cable else self._en(q)
+        return i if i in self.doc.componentes and self.doc.componentes[i].tipo == "NOTA" and D.esquina(self.doc.componentes[i]).contains(q) else None
 
     def ver_todo(self):
         r = D.limites(self.doc)
@@ -260,6 +267,12 @@ class Lienzo(QGraphicsView):
             a, b = girar(x - ox, y - oy, 0 if espejo else 1, espejo)
             return a + ox, b + oy
         for c in cs:
+            if c.tipo == "NOTA":           # se corre con el conjunto, pero sigue derecha
+                a, h = c.bloque.medidas(c.params)
+                if len(cs) > 1:
+                    x, y = g(c.x + a // 2, c.y + h // 2)
+                    c.x, c.y = x - a // 2, y - h // 2
+                continue
             c.x, c.y = g(c.x, c.y)
             if espejo:
                 c.espejo = not c.espejo
@@ -281,6 +294,15 @@ class Lienzo(QGraphicsView):
         self._cambio()
         return c
 
+    def nueva_nota(self, punto=None):
+        """Pone una nota donde está el mouse y abre su texto."""
+        if self.solo_lectura:
+            return
+        if punto is None:
+            q = self.viewport().mapFromGlobal(QCursor.pos())
+            punto = self.mapToScene(q if self.viewport().rect().contains(q) else self.viewport().rect().center())
+        self.abrir_propiedades.emit(self.insertar("NOTA", punto).id)
+
     # ---- mouse -------------------------------------------------------------------------------------------------------
     def mousePressEvent(self, e):
         q = self._mouse = self.mapToScene(e.pos())
@@ -297,6 +319,12 @@ class Lienzo(QGraphicsView):
                 self.poner_modo_cable(False)
             return
         if e.button() != Qt.LeftButton:
+            return
+        i = self._en_esquina(q)
+        if i:
+            c = self.doc.componentes[i]
+            self.elegidos, self._estira = {i}, (c, c.bloque.medidas(c.params))
+            self.viewport().update()
             return
         i = self._en(q)
         varios = e.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier)
@@ -320,6 +348,9 @@ class Lienzo(QGraphicsView):
             d, self._mano = e.pos() - self._mano, e.pos()
             for b, v in ((self.horizontalScrollBar(), d.x()), (self.verticalScrollBar(), d.y())):
                 b.setValue(b.value() - v)
+        elif self._estira:
+            c, (x, y) = self._estira[0], self._grilla(q)
+            c.params.update(ANCHO=str(max(NOTA_MIN[0], x - c.x)), ALTO=str(max(NOTA_MIN[1], y - c.y)))
         elif self._marco:
             self._marco[1] = q
         elif self._arrastre:
@@ -343,6 +374,8 @@ class Lienzo(QGraphicsView):
                 self.doc.cables = doc.cables
                 self._arrastre = (ini, antes, d, pos)
                 self.redibujar()
+        elif not self.modo_cable:
+            self.viewport().setCursor(Qt.SizeFDiagCursor if self._en_esquina(q) else Qt.ArrowCursor)
         self.viewport().update()
 
     def _miniatura(self):
@@ -364,6 +397,10 @@ class Lienzo(QGraphicsView):
         if self._mano is not None and e.button() == Qt.MiddleButton:
             self._mano = None
             self.viewport().setCursor(Qt.CrossCursor if self.modo_cable else Qt.ArrowCursor)
+        elif self._estira:
+            (c, antes), self._estira = self._estira, None
+            if c.bloque.medidas(c.params) != antes:
+                self._cambio()
         elif self._marco:
             r = QRectF(*self._marco).normalized()
             self._marco = None
@@ -416,8 +453,9 @@ class Lienzo(QGraphicsView):
         else:
             m.addAction("Pegar", lambda: self.pegar(punto=q)).setEnabled(QApplication.clipboard().mimeData().hasFormat(MIME))
             m.addAction("Cable (Ctrl+W)", lambda: self.poner_modo_cable(True))
+            m.addAction("Nota (Ctrl+T)", lambda: self.nueva_nota(q))
             ins = m.addMenu("Insertar")
-            for f in FAMILIAS:
+            for f in [f for f in FAMILIAS if f != "Notas"]:
                 s = ins.addMenu(f)
                 for b in BLOQUES.values():
                     if b.familia == f:
@@ -506,6 +544,9 @@ class Master(Lienzo):
             for n, b in enumerate(x for x in BLOQUES.values() if x.familia == f):
                 if n and n % 6 == 0:
                     y += 11
+                if b.tipo == "NOTA":
+                    doc.agregar(b.tipo, 0, y - 2, TEXTO="Nota: doble clic para escribir")
+                    continue
                 doc.agregar(b.tipo, 8 + 19 * (n % 6), y + (2 if b.tipo == "SCOPE" else 0))
             y += 9
         propios, self.malos = biblioteca.leer()
@@ -547,5 +588,5 @@ class Master(Lienzo):
             p.drawLine(QPointF(0, y * G + 18), QPointF(1120, y * G + 18))
         for c in self.doc.componentes.values():
             abajo = 36 if not c.definido else c.bloque.alto * G / 2 + 18
-            if c.bloque.titulo != c.tipo[1:]:
+            if c.tipo != "NOTA" and c.bloque.titulo != c.tipo[1:]:
                 D._texto(p, QRectF(c.x * G - 90, c.y * G + abajo, 180, 14), c.bloque.titulo, 11, D.TENUE)

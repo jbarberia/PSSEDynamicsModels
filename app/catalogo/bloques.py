@@ -9,7 +9,8 @@ Parametro = namedtuple("Parametro", "nombre defecto descripcion clase opciones")
 
 def _p(nombre, defecto, descripcion, clase="expresion", opciones=()):
     """clase: expresion (número, CON o cuenta) | puntos (tabla «x,y; x,y») | opcion | texto |
-    nombres (lista separada por comas) | codigo (Fortran) | icon (nombre de un ICON)"""
+    nombres (lista separada por comas) | codigo (Fortran) | icon (nombre de un ICON) |
+    nota (texto de varias líneas) | oculto (no se muestra en las propiedades)"""
     return Parametro(nombre, defecto, descripcion, clase, tuple(opciones))
 
 
@@ -38,6 +39,8 @@ class Bloque:
             return self.ancho, max(4, 2 * _entero(params.get("ENTRADAS"), 2))
         if self.tipo == "FORTRAN":
             return self.ancho, max(4, 2 * max(len(lista(params["ENTRADAS"])), len(lista(params["SALIDAS"]))))
+        if self.tipo == "NOTA":
+            return max(NOTA_MIN[0], int(params["ANCHO"])), max(NOTA_MIN[1], int(params["ALTO"]))
         if self.tipo == "MENSAJE":
             return self.ancho, max(4, 2 + 2 * len(lista(params["ENTRADAS"])))
         return self.ancho, self.alto
@@ -96,6 +99,7 @@ def _entero(v, defecto):
         return defecto
 
 
+NOTA_MIN = (6, 4)
 _DOS = [("E1", "E", -3, -1), ("E2", "E", -3, 1), ("S", "S", 3, 0)]
 
 TIMERS = {"TON": ("ACT", "INI"), "TOF": ("ACT", "INI"), "TP": ("ACT", "INI", "ANT"), "TONR": ("ACT", "INI", "ACU"), "PULSO": ("ACT", "INI")}      # sus memorias
@@ -189,6 +193,11 @@ _LISTA = [
            puertos=[("S", "S", 4, 0)], alto=2),
     Bloque("PUERTO_S", "Salida de un bloque", "Propios", [_p("DESCRIPCION", "", "Descripción", "texto")],
            puertos=[("E1", "E", -4, 0)], alto=2),
+
+    # x, y es su esquina de arriba a la izquierda: al agrandarla no se corre
+    Bloque("NOTA", "Nota", "Notas",
+           [_p("TEXTO", "Nota", "Texto", "nota"), _p("COLOR", "AMARILLO", "Color", "opcion", ("AMARILLO", "VERDE", "CELESTE", "ROSA", "GRIS")),
+            _p("ANCHO", "16", "Ancho", "oculto"), _p("ALTO", "8", "Alto", "oculto")], puertos=[], ancho=16, alto=8),
 ]
 BLOQUES = OrderedDict((b.tipo, b) for b in _LISTA)
 FAMILIAS = list(OrderedDict.fromkeys(b.familia for b in _LISTA))

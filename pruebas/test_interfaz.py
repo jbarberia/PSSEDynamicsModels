@@ -8,8 +8,11 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QDialog, QMessageBox
 
 from app.fortran import generar
+from app.interfaz import dibujo as D
 from app.interfaz.propiedades import DatosModelo, Propiedades
 from app.interfaz.ventana import Ventana
+from app.nucleo import Documento
+from app.nucleo.convertir import convertir
 
 app = QApplication.instance() or QApplication([])
 G = 10
@@ -457,3 +460,61 @@ def test_que_se_puede_perturbar(v):
     assert ver() == [True, False, False, True]
     q.ensayo.setCurrentIndex(1)
     assert ver() == [False] * 4
+
+
+def _acepta(monkeypatch, texto, color="AMARILLO"):
+    def exec_(d):
+        d.campos["TEXTO"].setText(texto)
+        d.campos["COLOR"].setCurrentIndex(d.campos["COLOR"].findData(color))
+        QTest.keyClick(d.campos["TEXTO"], Qt.Key_Return, Qt.ControlModifier)
+        return d.result()
+    monkeypatch.setattr(Propiedades, "exec_", exec_)
+
+
+def test_notas(v, monkeypatch, tmp_path):
+    p = v.agregar(modelos.sexs())
+    l, d, codigo = p.lienzo, p.doc, p.resultado.codigo
+    l.centerOn(0, 0)
+    app.processEvents()
+    _acepta(monkeypatch, "Ajuste de KA\nsegún ensayo", "VERDE")
+    tecla(l, Qt.Key_T)
+    n, = [c for c in d.componentes.values() if c.tipo == "NOTA"]
+    assert (n.params["TEXTO"], n.params["COLOR"]) == ("Ajuste de KA\nsegún ensayo", "VERDE")
+    assert p.resultado.codigo == codigo and not p.resultado.mensajes                    # no pasa al código
+
+    n.x, n.y = -20, -30                                                                 # lejos de los bloques
+    l.centerOn(-120, -260)
+    app.processEvents()
+    arrastra(l, (-10, -28), (-7, -26))                                                  # del cuerpo se mueve
+    n = p.doc.componentes[n.id]
+    assert (n.x, n.y) == (-17, -28) and n.bloque.medidas(n.params) == (16, 8)
+    arrastra(l, (-1.4, -20.4), (9, -15))                                                # de la esquina se agranda
+    n = p.doc.componentes[n.id]
+    assert (n.x, n.y) == (-17, -28) and n.bloque.medidas(n.params) == (26, 13)
+    arrastra(l, (8.6, -15.4), (-30, -40))
+    assert p.doc.componentes[n.id].bloque.medidas(p.doc.componentes[n.id].params) == (6, 4)
+    tecla(l, Qt.Key_Z)
+    assert p.doc.componentes[n.id].bloque.medidas(p.doc.componentes[n.id].params) == (26, 13)
+
+    _acepta(monkeypatch, "\n".join("renglón %d" % k for k in range(30)))                # crece hasta que entra el texto
+    p.propiedades(n.id)
+    n = p.doc.componentes[n.id]
+    assert int(n.params["ALTO"]) > 30 and D.alto_nota(n) == int(n.params["ALTO"])
+    p.doc.guardar(str(tmp_path / "n.json"))
+    assert Documento.abrir(str(tmp_path / "n.json")).componentes[n.id].params == n.params
+
+
+def test_nota_detras_de_un_bloque(v):
+    p = v.agregar(modelos.sexs())
+    l, d = p.lienzo, p.doc
+    c = next(c for c in d.componentes.values() if c.tipo == "SUMADOR")
+    n = d.agregar("NOTA", c.x - 10, c.y - 40, ANCHO=20, ALTO=60)
+    assert l._en(QPointF(c.x * G, c.y * G)) == c.id and l._en(QPointF((c.x - 9) * G, (c.y - 39) * G)) == n.id
+    l.elegidos = {n.id}
+    l.girar()
+    assert (n.x, n.y, n.rot) == (c.x - 10, c.y - 40, 0)                                 # sola no gira
+    with pytest.raises(ValueError):
+        convertir(d, {n.id}, "SOLO")
+    b = convertir(d, {n.id, c.id}, "CONNOTA")                                           # puede ir adentro de un bloque
+    assert n.id in [x["id"] for x in d.bloques["CONNOTA"]["componentes"]] and n.id not in d.componentes
+    assert generar(d, 36).codigo and b.id in d.componentes

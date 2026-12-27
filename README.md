@@ -29,6 +29,7 @@ Hace falta Python 3.14 con PyQt5. Para compilar y probar: PSSE 36.6, `pssetools`
 | Bloque propio | Elegir los componentes y **Ctrl+B**: quedan en un bloque con entradas, salidas y parámetros. Clic derecho > "Abrir el bloque" lo muestra en su pestaña; lo que se cambia ahí vale para todas las copias del modelo |
 | Reutilizarlo | Clic derecho > "Guardar en Master": aparece en "Mis bloques" para cualquier modelo. También se copia y pega entre modelos. Cada copia lleva sus propios valores |
 | Código a mano | Bloque **Fortran del usuario**, en Master > Propios (ver abajo) |
+| Notas | **Ctrl+T** pone una nota donde está el mouse. Doble clic cambia el texto y el color; tirando de la esquina doblada cambia de tamaño. Queda detrás de los bloques y no pasa al código |
 | Girar y espejar | Ctrl+R y Ctrl+M |
 | Vista | Ctrl+rueda acerca, botón central desplaza, Ctrl+0 muestra todo |
 

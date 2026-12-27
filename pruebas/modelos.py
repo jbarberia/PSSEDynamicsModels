@@ -94,7 +94,7 @@ def uno_de_cada(nombre="TODOS"):
     d.agregar("ETIQUETA", 26, 0, "ETW2", NOMBRE="W")
     ant, x = "WO", 44
     for tipo, b in BLOQUES.items():
-        if b.familia in ("Señales", "Propios", "Digitales") or tipo in ("INTEGRADOR", "WASHOUT", "PI", "PID"):
+        if b.familia in ("Señales", "Propios", "Digitales", "Notas") or tipo in ("INTEGRADOR", "WASHOUT", "PI", "PID"):
             continue
         for lim in (("NO", "SI") if b.limitable else (None,)):
             kw = {"LIMITES": lim} if lim else {}
@@ -108,6 +108,7 @@ def uno_de_cada(nombre="TODOS"):
             ant, x = c.id, x + 14
     d.agregar("SALIDA", x, 0, "SALE", SENAL="VOTHSG")
     unir(d, ant, "S", "SALE", "E1")
+    d.agregar("NOTA", 0, -20, TEXTO="Nota con C1, 'comillas', {llaves}\ny otro renglón ! con acento")
     y = 40
     for tipo, lim, sale in (("INTEGRADOR", "SI", None), ("PI", "NO", "EFD"), ("PI", "SI", None),
                             ("PID", "NO", "PMECH"), ("PID", "SI", None)):
