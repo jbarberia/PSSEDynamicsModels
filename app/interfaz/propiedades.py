@@ -3,16 +3,51 @@ import re
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QPushButton, QTableWidgetItem, QVBoxLayout, QWidget)
+                             QPushButton, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from ..catalogo import CLASES, ENTRADAS, SALIDAS
+from ..catalogo import CLASES, ENTRADAS, SALIDAS, lista
 from ..nucleo import ErrorExpresion, FilaCon, traducir
 from ..nucleo.expresiones import constante, nombres_param, puntos
+from ..fortran.propio import RESERVADOS
+from .codigo import Codigo
 from .planilla import Tabla
 
 NOMBRES = {"SI": "Sí", "NO": "No", "E*SE": "E · SE(E)", "SE": "SE(E)", "CUADRATICA": "Cuadrática: B (E − A)² / E",
            "EXPONENCIAL": "Exponencial: A e^(B E)", "POTENCIA": "Potencia: A E^B", "MANTIENE": "Mantiene el valor del extremo",
-           "EXTRAPOLA": "Sigue con la pendiente del último tramo"}
+           "EXTRAPOLA": "Sigue con la pendiente del último tramo", "AUTO": "Lo que corresponde: MODE 3, o T-ENTRY en un relé",
+           "MODE2": "MODE 2: derivadas, con la red resuelta (sin maniobras)", "MODE3": "MODE 3: salidas, antes de resolver la red",
+           "TENTRY": "T-ENTRY: apenas resuelta la red (relés)"}
+AYUDA_CODIGO = {
+    "CALCULO": "Da las salidas a partir de las entradas, las memorias y los datos. Corre en MODE 2 y MODE 3.",
+    "INICIO": "Una sola vez, en MODE 1. Poner acá el valor inicial de las memorias.",
+    "PASO": "Una vez por paso. Es la única parte que cambia las memorias y que puede maniobrar. Se pueden pegar líneas "
+            "BAT_DIST_MACHINE_TRIP, BAT_DIST_BRANCH_TRIP y BAT_DIST_BUS_TRIP, también con un IF (…) adelante.",
+    "INVERSA": "Opcional. En MODE 1, da las entradas cuando lo que se conoce es la salida.",
+    "SUBPROGRAMAS": "Subrutinas y funciones completas, para llamar desde las otras partes."}
+
+
+class EditorCodigo(Codigo):
+    """Se usa como un QLineEdit."""
+    cambio = pyqtSignal(str)
+
+    def __init__(self, texto):
+        super().__init__()
+        self.setReadOnly(False)
+        self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 3)
+        self.setPlainText(texto)
+        self.textChanged.connect(lambda: self.cambio.emit(self.text()))
+
+    def text(self):
+        return self.toPlainText()
+
+    def setText(self, t):
+        self.setPlainText(t)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Tab:
+            self.insertPlainText("   ")
+        else:
+            super().keyPressEvent(e)
 
 
 class Puntos(QWidget):
@@ -82,10 +117,23 @@ class Propiedades(QDialog):
         self.nombre = QLineEdit(id)
         f.addRow("Nombre", self.nombre)
         self.campos, self.filas = {}, {}
+        self.abrir = False                 # True: además de aceptar, abrir el interior del bloque
+        partes = QTabWidget()
         nombres = [x.nombre for x in doc.con + doc.icon]
         for p in self.c.bloque.parametros:
             v = self.c.params[p.nombre]
             caja = None
+            if p.clase == "codigo":
+                w = self.campos[p.nombre] = self.filas[p.nombre] = EditorCodigo(v)
+                w.cambio.connect(self._mira)
+                hoja = QWidget()
+                h = QVBoxLayout(hoja)
+                t = QLabel(AYUDA_CODIGO[p.nombre])
+                t.setWordWrap(True)
+                h.addWidget(t)
+                h.addWidget(w, 1)
+                partes.addTab(hoja, p.descripcion)
+                continue
             if p.clase in ("opcion", "icon"):
                 w = QComboBox()
                 des = {"ENTRADA": ENTRADAS, "SALIDA": SALIDAS}.get(self.c.tipo, {})
@@ -115,6 +163,20 @@ class Propiedades(QDialog):
             self.campos[p.nombre] = w
             self.filas[p.nombre] = caja or w
             f.addRow(p.descripcion, caja or w)
+        if partes.count():
+            llenas = [i for i, k in enumerate(k for k in self.campos if k in AYUDA_CODIGO) if self.campos[k].text().strip()]
+            for i in llenas:
+                partes.setTabText(i, partes.tabText(i) + " •")          # con código
+            partes.setCurrentIndex(llenas[0] if len(llenas) == 1 else next((i for i in llenas if i != 1), 0))
+            f.addRow(partes)
+            partes.setMinimumHeight(300)
+            self.resize(760, 680)
+            t = QLabel("Se pueden usar las entradas, salidas y memorias, los CON e ICON por su nombre, y TIEMPO, DT, BARRA y MAQUINA. "
+                       "CALL AVISA('texto') escribe en el registro.")
+            t.setWordWrap(True)
+            f.addRow(t)
+        else:
+            partes.deleteLater()
         self.nuevos = {}              # CON que se crean al aceptar: nombre -> (valor, descripción)
         self.nota = QLabel()
         self.nota.setWordWrap(True)
@@ -124,6 +186,10 @@ class Propiedades(QDialog):
         b.button(QDialogButtonBox.Cancel).setText("Cancelar")
         b.accepted.connect(self.accept)
         b.rejected.connect(self.reject)
+        if self.c.definido:
+            x = b.addButton("Abrir el bloque", QDialogButtonBox.ActionRole)
+            x.setAutoDefault(False)
+            x.clicked.connect(self._abrir)
         f.addRow(b)
         self.nombre.textChanged.connect(self._mira)
         self._mira()
@@ -152,6 +218,11 @@ class Propiedades(QDialog):
         self.nuevos[nombre] = (texto if _numero(texto) else repr(v), "%s de %s" % (des, self.nombre.text().strip().upper()))
         return nombre
 
+    def _abrir(self):
+        self.abrir = True
+        self.accept()
+        self.abrir = self.result() == QDialog.Accepted
+
     def _faltan(self):
         hay = {x.nombre for x in self.doc.con + self.doc.icon}
         r = []
@@ -169,10 +240,14 @@ class Propiedades(QDialog):
                         traducir(x, lambda n: "X")
                 except ErrorExpresion as e:
                     return "%s: %s" % (p.descripcion, e)
+            elif p.clase == "nombres":
+                for n in lista(self.valor(p.nombre)):
+                    if not re.match(r"[A-Z][A-Z0-9_]*\Z", n) or n in RESERVADOS:
+                        return "%s: «%s» no se puede usar como nombre" % (p.descripcion.split(",")[0], n)
         return ""
 
     def _mira(self, *_):
-        if "LIMITES" in self.campos:
+        if self.c.bloque.limitable:
             for n in ("VMAX", "VMIN"):
                 self.filas[n].setEnabled(self.valor("LIMITES") == "SI")
         e, faltan = self._error(), self._faltan()
@@ -200,7 +275,12 @@ class Propiedades(QDialog):
         for n in self.campos:
             v = self.valor(n)
             p = next(p for p in self.c.bloque.parametros if p.nombre == n)
-            self.c.params[n] = v.replace(" ", "") if n in ("SIGNOS", "ENTRADAS") else v.upper() if p.clase in ("expresion", "puntos") else v
+            if p.clase == "codigo":
+                self.c.params[n] = self.campos[n].text().rstrip()
+                continue
+            if p.clase == "nombres":
+                v = ", ".join(lista(v))
+            self.c.params[n] = v.replace(" ", "") if p.nombre in ("SIGNOS", "ENTRADAS") and p.clase == "texto" else v.upper() if p.clase in ("expresion", "puntos") else v
         for n in faltan:
             v, d = self.nuevos.get(n, ("0.0", ""))
             self.doc.con.append(FilaCon(n, v, "", d))

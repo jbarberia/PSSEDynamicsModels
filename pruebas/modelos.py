@@ -94,7 +94,7 @@ def uno_de_cada(nombre="TODOS"):
     d.agregar("ETIQUETA", 26, 0, "ETW2", NOMBRE="W")
     ant, x = "WO", 44
     for tipo, b in BLOQUES.items():
-        if b.familia == "Señales" or tipo in ("INTEGRADOR", "WASHOUT", "PI", "PID"):
+        if b.familia in ("Señales", "Propios") or tipo in ("INTEGRADOR", "WASHOUT", "PI", "PID"):
             continue
         for lim in (("NO", "SI") if b.limitable else (None,)):
             kw = {"LIMITES": lim} if lim else {}
@@ -238,4 +238,62 @@ def gov_curvas(nombre="GOVCURVA"):
     unir(d, "DW", "S", "SUM1", "E2", (12, 10))
     for n, x in enumerate((28, 42, 56, 70, 85)):
         a("SCOPE", x, 0, "Z%d" % n)
+    return d
+
+
+PASO_RELE = """! arranca al pasar el umbral y actúa al cumplirse el tiempo
+IF (V > VMAX) THEN
+   IF (DESDE < 0.0) DESDE = TIEMPO
+   IF (TIEMPO - DESDE >= TD - 0.5*DT .AND. HECHO == 0.0) THEN
+      CALL AVISA('actua por sobretension')
+      %s
+      HECHO = 1.0
+   END IF
+ELSE
+   DESDE = -1.0
+END IF"""
+
+
+def rele(nombre="RELE59", clase="REL", accion="BAT_DIST_MACHINE_TRIP,1,'2'", vmax="1.05", td="0.1"):
+    """Sobretensión con temporizado y una maniobra, escrita por el usuario. Con clase STAB corre en MODE 3."""
+    d = Documento(nombre, clase)
+    d.descripcion = "Sobretension con temporizado"
+    d.con = [FilaCon("VMAX", vmax, "pu", "Umbral"), FilaCon("TD", td, "s", "Temporizado")]
+    d.agregar("ENTRADA", 0, 0, "VT", SENAL="ETERM")
+    d.agregar("FORTRAN", 16, 0, "LOGICA", ENTRADAS="V", SALIDAS="", MEMORIAS="DESDE, HECHO", CALCULO="",
+              INICIO="DESDE = -1.0\nHECHO = 0.0", PASO=PASO_RELE % accion)
+    cadena_v = {q.nombre: (q.x, q.y) for q in d.componentes["LOGICA"].puertos()}["V"]
+    d.conectar((4, 0), cadena_v)
+    return d
+
+
+def propio(nombre="PROPIOAV"):
+    """SEXS con el adelanto-retardo y la ganancia escritos por el usuario: integra con una memoria, función propia e inversa."""
+    d = sexs(nombre)
+    for i in ("LDLG1",):
+        d.borrar([i])
+    d.agregar("FORTRAN", 26, 0, "GAN2", ENTRADAS="E", SALIDAS="Y", CALCULO="Y = DOBLE(E)/2.0", INVERSA="E = Y",
+              SUBPROGRAMAS="REAL FUNCTION DOBLE(X)\n   REAL, INTENT(IN) :: X\n   DOBLE = X + X\nEND FUNCTION DOBLE")
+    d.con = [f for f in d.con if f.nombre not in ("TA_TB", "TB")]
+    d.conectar((12, 0), (20, 0))
+    d.conectar((32, 0), (36, 0))
+    d.borrar([i for i, c in d.cables.items() if c.puntos in ([(12, 0), (22, 0)], [(30, 0), (36, 0)])])
+    return d
+
+
+def en_bloque(nombre="ENBLOQUE"):
+    """IEEET1 con la excitatriz y su saturación en un bloque, y ese bloque con el regulador adentro de otro."""
+    from app.nucleo.convertir import convertir
+    d = ieeet1_sat(nombre)
+    a = convertir(d, {"SUM2", "EXCIT", "GKE", "SAT"}, "EXCITATRIZ", "Excitatriz con saturación")
+    convertir(d, {a.id, "REG", "ESTAB"}, "LAZO")
+    return d
+
+
+def gov_en_bloque(nombre="GOVBLOQ"):
+    """TGOV1 con la válvula, que tiene límites y una cuenta (1/R) como parámetros, en un bloque adentro de otro."""
+    from app.nucleo.convertir import convertir
+    d = tgov1(nombre)
+    b = convertir(d, {"VALVULA"}, "ORDEN1")
+    convertir(d, {"SUM1", b.id}, "MANDO")
     return d

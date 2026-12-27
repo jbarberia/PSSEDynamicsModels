@@ -6,7 +6,7 @@ from collections import OrderedDict, namedtuple
 
 Senal = namedtuple("Senal", "descripcion lee referencia")
 Salida = namedtuple("Salida", "descripcion conocida")
-Clase = namedtuple("Clase", "descripcion ic salidas")
+Clase = namedtuple("Clase", "descripcion ic salidas it", defaults=(0,))     # it = 2: se llama por el T-ENTRY, con la red resuelta
 
 ENTRADAS = OrderedDict([
     ("ETERM", Senal("Tensión en bornes (pu)", "{ETERM}", False)),
@@ -43,4 +43,5 @@ CLASES = OrderedDict([
     ("STAB", Clase("Estabilizador", 3, ("VOTHSG",))),
     ("UEL", Clase("Limitador de subexcitación", 9, ("VUEL",))),
     ("OEL", Clase("Limitador de sobreexcitación", 10, ("VOEL",))),
+    ("REL", Clase("Relé o protección de máquina", 505, (), 2)),
 ])

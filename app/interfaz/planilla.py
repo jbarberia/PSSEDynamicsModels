@@ -60,7 +60,7 @@ class Planilla(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(8, 6, 8, 6)
         h = QHBoxLayout()
-        t = QLabel("<b>%s</b>" % clase)
+        t = self.rotulo = QLabel("<b>%s</b>" % clase)
         h.addWidget(t)
         h.addStretch()
         for texto, f in (("Agregar", self.agregar), ("Quitar", self.quitar), ("Subir", lambda: self.correr(-1)),
@@ -70,6 +70,11 @@ class Planilla(QWidget):
             h.addWidget(b)
         v.addLayout(h)
         v.addWidget(self.tabla)
+
+    def rotular(self, t):
+        self.rotulo.setText("<b>%s</b>" % t)
+        self.tabla.setHorizontalHeaderItem(2, QTableWidgetItem("Por defecto"))
+        self.tabla.setColumnHidden(0, True)
 
     @property
     def filas(self):
@@ -223,22 +228,25 @@ class Variables(QWidget):
 
     def cargar(self):
         doc = self._doc()
-        for tabla, letra, filas in ((self.var, "L", [(i, doc.componentes[i].params["DESCRIPCION"]) for i in doc.orden_var]),
+        de = {n: (des, id) for n, des, id in doc.variables()}
+        for tabla, letra, filas in ((self.var, "L", [(i, de[i][0]) for i in doc.orden_var]),
                                     (self.estado, "K", [(i, d) for i, _, d in doc.estados()])):
             tabla.blockSignals(True)
             tabla.setRowCount(len(filas))
             for f, x in enumerate(filas):
                 for c, t in enumerate((letra + ("+%d" % f if f else ""),) + x):
                     it = QTableWidgetItem(t)
-                    if c < 2:
+                    if c < 2 or (tabla is self.var and x[0] not in doc.componentes):      # lo de adentro de un bloque se edita ahí
                         it.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled)
                         it.setBackground(GRIS)
                     tabla.setItem(f, c, it)
             tabla.blockSignals(False)
 
     def _cambio(self, it):
-        self._doc().componentes[self.var.item(it.row(), 1).text()].params["DESCRIPCION"] = it.text().strip()
-        self.editado.emit()
+        c = self._doc().componentes.get(self.var.item(it.row(), 1).text())
+        if c:
+            c.params["DESCRIPCION"] = it.text().strip()
+            self.editado.emit()
 
     def correr(self, d):
         o, f = self._doc().orden_var, self.var.currentRow()

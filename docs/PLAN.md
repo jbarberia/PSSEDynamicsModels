@@ -104,3 +104,10 @@ Bloques anidados en páginas, bloques definidos por el usuario, línea de retard
 - `validar.py`: 36 controles, todos cumplen. SEXS, TGOV1 e IEEET1 armados en el editor contra los estándar: diferencia menor a 0,01 % en 34 y en 36. Deriva en régimen: 0,0002 % como máximo.
 - `funciones.py`: PI, washout, integrador con lazo y PID contra cuentas propias: hasta 1,4 % (el PID, por el paso de 5 ms frente a su derivador de 50 ms).
 - PSSE usa una carpeta temporal común para compilar: no se compila en 34 y 36 a la vez.
+
+## Bloques propios, Fortran del usuario y prueba del modelo solo (2026-12-27, hecho)
+
+- Bloque propio: `#NOMBRE`, con su interior en `doc.bloques`; se desarma con `nucleo/plano.py` antes de generar. Master los guarda en `biblioteca/`.
+- Medido en PSSE 34 y 36: las `DIST_…_TRIPAPI` llamadas desde un modelo no hacen nada en 36 y en 34 sólo actúan en MODE 2. `GENTRP`, `LINTRP` y `BSDSCN1`
+  en MODE 3 o en el T-ENTRY dan lo mismo que la maniobra externa. El T-ENTRY, en modelos de máquina, sólo se admite con IC 505; con IT 2 se llama una vez por paso.
+- Versión de ensayo: `generar(doc, version, prueba)` agrega ICON, CON y VAR al final; no cambia el código que se exporta.

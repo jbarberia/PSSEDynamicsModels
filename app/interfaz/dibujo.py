@@ -9,7 +9,8 @@ G = 10
 TINTA, CABLE, TENUE = QColor("#16325c"), QColor("#1b1b1b"), QColor("#5d6b7e")
 RELLENO, SELECCION, MAL = QColor("#ffffff"), QColor("#e07b00"), QColor("#c62828")
 COLOR = {"Señales": QColor("#eaf3ec"), "Aritmética": QColor("#ffffff"), "Dinámicos": QColor("#eef3fb"),
-         "No lineales": QColor("#fbf4e6")}
+         "No lineales": QColor("#fbf4e6"),
+         "Propios": QColor("#f4eefb"), "Mis bloques": QColor("#e6f3f5")}
 
 
 def rect(c):
@@ -102,9 +103,9 @@ def componente(p, c, elegido=False, mal=False):
         p.drawEllipse(r)
     elif t == "GANANCIA":
         p.drawPolygon(QPolygonF([pt(-3, -2.4), pt(3, 0), pt(-3, 2.4)]))
-    elif t in ("ENTRADA", "REFERENCIA"):
+    elif t in ("ENTRADA", "REFERENCIA", "PUERTO_E"):
         p.drawPolygon(QPolygonF([pt(-4, -1), pt(3, -1), pt(4, 0), pt(3, 1), pt(-4, 1)]))
-    elif t == "SALIDA":
+    elif t in ("SALIDA", "PUERTO_S"):
         p.drawPolygon(QPolygonF([pt(-4, -1), pt(3, -1), pt(4, 0), pt(3, 1), pt(-4, 1)]))
     elif t == "ETIQUETA":
         p.setPen(QPen(SELECCION if elegido else MAL if mal else TENUE, 1))
@@ -112,6 +113,10 @@ def componente(p, c, elegido=False, mal=False):
         p.drawRoundedRect(r.adjusted(2, 0, 0, 0), 4, 4)
     elif t == "SCOPE":
         p.drawRoundedRect(r, 3, 3)
+    elif c.definido:
+        p.drawRect(r)
+        p.setPen(QPen(linea.color(), 0.8))
+        p.drawRect(r.adjusted(3, 3, -3, -3))
     else:
         p.drawRect(r)
 
@@ -132,6 +137,20 @@ def componente(p, c, elegido=False, mal=False):
         _texto(p, r, "E1 / E2", 12)
     elif t in ("ENTRADA", "SALIDA"):
         _texto(p, r.adjusted(2, 0, -4, 0), q["SENAL"], 12)
+    elif t in ("PUERTO_E", "PUERTO_S"):
+        _texto(p, r.adjusted(2, 0, -6, 0), c.id, 12)
+        nombre = ""
+    elif t == "FORTRAN" or c.definido:
+        for u in c.puertos():
+            o = QPointF(u.x * G, u.y * G)
+            if abs(o.x() - m.x()) > r.width() / 2 - 1:
+                izq = o.x() < m.x()
+                _texto(p, QRectF(o.x() + 7 if izq else o.x() - 47, o.y() - 7, 40, 14), u.nombre, 9, TENUE,
+                       (Qt.AlignLeft if izq else Qt.AlignRight) | Qt.AlignVCenter, minimo=6)
+        if t == "FORTRAN":
+            _texto(p, r.adjusted(30, 0, -30, 0), "F90", 13)
+        else:
+            _texto(p, QRectF(r.left() + 4, r.bottom() + 2, r.width() - 8, 13), t[1:], 10)
     elif t == "REFERENCIA":
         _texto(p, r.adjusted(2, 0, -4, 0), "REF", 12)
     elif t == "ETIQUETA":
@@ -280,6 +299,13 @@ def diagrama(p, doc, redes, elegidos=(), con_error=()):
             if hay:
                 flecha(p, u, c, CABLE)
             puerto(p, u, hay or u.sentido == "N")
+        if c.tipo == "FORTRAN" and c.params["PASO"].strip():
+            donde = c.params["DONDE"]
+            if donde == "AUTO":            # adentro de un bloque depende del modelo que lo use
+                donde = "" if doc.es_bloque else "TENTRY" if doc.it == 2 else "MODE3"
+            r = rect(c)
+            _texto(p, QRectF(r.left() - 30, r.bottom() + 3, r.width() + 60, 13), "actúa en " + {
+                "TENTRY": "T-ENTRY", "MODE2": "MODE 2", "MODE3": "MODE 3"}.get(donde, "MODE 3 o T-ENTRY"), 10, TENUE)
 
 
 def limites(doc, ids=None):

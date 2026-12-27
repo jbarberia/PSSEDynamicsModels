@@ -46,6 +46,8 @@ def nombres_param(p, texto):
     """CON e ICON que usa un parámetro del catálogo."""
     if p.clase == "puntos":
         return set().union(*(nombres_en(x) for x in re.split("[,;]", str(texto)) if x.strip()))
+    if p.clase == "codigo":
+        return identificadores(texto)
     return nombres_en(texto) if p.clase in ("expresion", "icon") else set()
 
 
@@ -104,6 +106,24 @@ def traducir(texto, acceso):
 def como_factor(texto):
     """Encierra entre paréntesis lo que no se puede usar directo como factor."""
     return texto if re.fullmatch(r"[A-Z0-9_.]+(\([^()]*\))?", texto) else "(%s)" % texto
+
+
+def identificadores(codigo):
+    """Nombres que aparecen en un trozo de Fortran, sin contar textos ni comentarios."""
+    r = set()
+    for linea in str(codigo).splitlines():
+        r |= set(re.findall(r"(?<![\w.])[A-Z]\w*", re.sub(r"'[^']*'|\"[^\"]*\"|!.*$", " ", linea).upper()))
+    return r
+
+
+def sustituir(texto, mapa):
+    """Cambia todos los nombres a la vez por la expresión que les toca."""
+    def cambia(m):
+        v = mapa.get(m.group(0).upper())
+        if v is None:
+            return m.group(0)
+        return v if re.fullmatch(r"\w+(\.\d*)?", v) else "(%s)" % v
+    return re.sub(r"(?<![\w.])[A-Za-z]\w*", cambia, str(texto))
 
 
 def renombrar(texto, viejo, nuevo):

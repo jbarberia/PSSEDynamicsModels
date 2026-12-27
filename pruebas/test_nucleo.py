@@ -24,7 +24,9 @@ def test_guardar_y_abrir(hacer, tmp_path):
 
 
 def test_todos_los_bloques_tienen_prueba():
-    usados = {c.tipo for f in (modelos.uno_de_cada, modelos.avr_con_lazo) for c in f().componentes.values()}
+    ds = [f() for f in (modelos.uno_de_cada, modelos.avr_con_lazo, modelos.propio, modelos.en_bloque)]
+    ds += [d.bloques.interior(n) for d in ds for n in d.bloques]
+    usados = {c.tipo for d in ds for c in d.componentes.values() if not c.definido}
     assert usados == set(BLOQUES)
 
 
@@ -216,3 +218,111 @@ def test_datos_de_saturacion():
 def test_nombre_reservado():
     d = modelos.gov_curvas("TABLA")
     assert any("no se puede llamar" in t for t in textos(generar(d)))
+
+
+def test_convertir_en_bloque_no_cambia_el_calculo():
+    """Desarmado, el bloque da los mismos estados, CON y dependencias; los nombres llevan adelante el del bloque."""
+    a, b = modelos.ieeet1_sat("X"), modelos.en_bloque("X")
+    assert len(b.componentes) < len(a.componentes) and len(b.bloques) == 2
+    assert len(b.estados()) == len(a.estados()) and [f.nombre for f in b.con] == [f.nombre for f in a.con]
+    for v in (34, 36):
+        r = generar(b, v)
+        assert r.codigo and not textos(r) and r.dyr.split("/")[0].split()[10:] == generar(a, v).dyr.split("/")[0].split()[10:]
+
+
+def test_bloque_que_no_se_puede_armar():
+    from app.nucleo.convertir import convertir
+    d = modelos.sexs()
+    antes = d.a_dict()
+    for ids, nombre in (({"LAG1"}, "2MAL"), ({"LAG1"}, ""), (set(), "B")):
+        with pytest.raises(ValueError):
+            convertir(d, ids, nombre)
+        assert d.a_dict() == antes
+
+
+def test_bloques_entre_modelos():
+    d = modelos.en_bloque()
+    e = Documento("OTRO")
+    b = next(c.id for c in d.componentes.values() if c.definido)
+    e.pegar(d.copiar([b]))
+    assert set(e.bloques) == set(d.bloques)
+    n, = [c.tipo[1:] for c in e.componentes.values()]
+    nuevo = e.renombrar_bloque(n, "distinto")
+    assert nuevo == "DISTINTO" and n not in e.bloques and [c.tipo for c in e.componentes.values()] == ["#DISTINTO"]
+    assert n in d.bloques
+
+
+def test_bloque_adentro_de_si_mismo():
+    d = modelos.en_bloque()
+    n = next(c.tipo[1:] for c in d.componentes.values() if c.definido)
+    x = Documento.de_dict(d.bloques[n])
+    x.compartir(d.bloques)
+    x.agregar("#" + n, 100, 100)
+    try:
+        d.poner_bloque(n, x.a_dict())
+    except ValueError:
+        return
+    assert textos(generar(d, 36))
+
+
+def test_donde_corre_el_codigo_del_usuario():
+    d = modelos.rele()
+    c = d.componentes["LOGICA"].params
+    dyr = generar(d, 36).dyr.split()
+    assert dyr[4:6] == ["505", "2"]
+    assert "SUBROUTINE TELE59" in generar(d, 36).codigo and "GENTRP" in generar(d, 36).codigo
+    c["DONDE"] = "MODE2"
+    assert "maniobras" in textos(generar(d, 36))[0]                                # medido: ahí no actúan
+    c["DONDE"] = "MODE3"
+    assert "T-ENTRY" in textos(generar(d, 36))[0]
+    s = modelos.rele("SOBRE", "STAB")
+    assert "SUBROUTINE TOBRE" not in generar(s, 34).codigo
+    s.componentes["LOGICA"].params["DONDE"] = "TENTRY"
+    assert textos(generar(s, 34))                                                 # PSSE no lo llama en esta clase
+
+
+def test_rele_que_empieza_con_t():
+    assert textos(generar(modelos.rele("TRIP59"), 36))
+
+
+def test_lineas_del_bat():
+    from app.fortran.propio import traducir_bat
+    for t, sale in (("BAT_DIST_MACHINE_TRIP,1,'2'", "DISPARA_MAQUINA"), ("BAT_DIST_BUS_TRIP,3", "DESCONECTA_BARRA"),
+                    ("psspy.dist_branch_trip(1,2,'1')", "ABRE_RAMA")):
+        assert sale in str(traducir_bat(t))
+
+
+def test_version_de_ensayo():
+    d = modelos.sexs()
+    p = dict(senal=2, solo=1, forma="pulso", amp=0.1, par=0.5)
+    a = generar(d, 36, p)
+    assert a.codigo == generar(d, 36, dict(p, senal=1, amp=0.3, forma="seno", solo=0)).codigo != generar(d, 36).codigo
+    assert a.dyr.split()[-3:-1] == ["0.1", "0.5"] and "PRUEBA" not in generar(d, 36).codigo
+    assert a.senales == generar(d, 36).senales and [a.senales[n - 1][0] for n in a.finales] == ["LAG1"]
+
+
+def test_convertir_no_deja_cables_sueltos():
+    for d in [modelos.en_bloque(), modelos.gov_en_bloque()]:
+        assert not Redes(d).sueltas and all(not Redes(d.bloques.interior(n)).sueltas for n in d.bloques)
+
+
+@pytest.mark.parametrize("hacer", [modelos.ieeet1_sat, modelos.avr_con_lazo])
+def test_convertir_cualquier_parte_conserva_las_conexiones(hacer):
+    from app.nucleo.convertir import convertir
+    from app.nucleo.plano import aplanar
+
+    def conexiones(d, prefijo="\n"):
+        r = {}
+        for (c, p), n in Redes(d).red_de.items():
+            if d.componentes[c].tipo != "ETIQUETA":
+                r.setdefault(n, set()).add((c[len(prefijo):] if c.startswith(prefijo) else c, p))
+        return sorted(map(sorted, r.values()))
+    base, n = conexiones(hacer()), 0
+    ids = [c.id for c in hacer().componentes.values() if c.tipo not in ("ENTRADA", "SALIDA", "ETIQUETA")]
+    for k in (1, 2, 3):
+        for s in itertools.islice(itertools.combinations(ids, k), 40):
+            d = hacer()
+            b = convertir(d, set(s), "BB")
+            assert conexiones(aplanar(d).doc, b.id + "_") == base and not Redes(d).sueltas, s
+            n += 1
+    assert n > 30

@@ -369,3 +369,91 @@ def test_cargar_una_tabla(v):
     assert [(f.nombre, f.valor) for f in p.doc.con] == [
         ("KT", "0.0"), ("X1_T1", "0"), ("Y1_T1", "0"), ("X2_T1", "0.5"), ("Y2_T1", "0.3"), ("X3_T1", "1"), ("Y3_T1", "0.9"),
         ("Y4_T1", "2")]
+
+
+def test_convertir_abrir_y_editar_un_bloque(v, monkeypatch, tmp_path):
+    from PyQt5.QtWidgets import QInputDialog
+    monkeypatch.setenv("EDITOR_BIBLIOTECA", str(tmp_path))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("regulador", True))
+    p = v.agregar(modelos.sexs())
+    l = p.lienzo
+    app.processEvents()
+    dyr = p.resultado.dyr
+    arrastra(l, (20, -7), (46, 6))
+    tecla(l, Qt.Key_B)
+    b = p.doc.componentes["REGULADOR1"]
+    p.regenerar()
+    assert b.tipo == "#REGULADOR" and "LAG1" not in p.doc.componentes and p.resultado.dyr == dyr and not l.con_error
+    assert not l.imagen().isNull()
+    # el interior se abre en su pestaña y lo que se cambia ahí llega al modelo
+    q = v.abrir_bloque(p, "REGULADOR")
+    app.processEvents()
+    assert v.pagina is q and "LAG1" in q.doc.componentes and v.abrir_bloque(p, "REGULADOR") is q
+    q.doc.componentes["LAG1"].params["VMIN"] = "-9.5"
+    q.cambio()
+    p.regenerar()
+    assert "-9.5" in p.resultado.codigo and p.titulo.endswith("*")
+    tecla(q.lienzo, Qt.Key_Z)
+    p.regenerar()
+    assert "-9.5" not in p.resultado.codigo and q.doc.componentes["LAG1"].params["VMIN"] != "-9.5"
+    q.con.tabla.item(0, 1).setText("RAZON")
+    p.regenerar()
+    assert "RAZON" in p.doc.componentes["REGULADOR1"].params and p.resultado.dyr == dyr
+    q.poner_nombre("avr", "Regulador")
+    p.regenerar()
+    assert p.doc.componentes["REGULADOR1"].tipo == "#AVR" and p.resultado.codigo and q.titulo.endswith("AVR")
+    # a Master y de ahí a otro modelo
+    q.lienzo.guardar_en_master("AVR")
+    assert [c.tipo for c in v.master.doc.componentes.values() if c.definido] == ["#AVR"]
+    v.master.imagen()
+    n = v.nuevo()
+    c = traer(v, "#AVR", 20, 0)
+    assert c.tipo == "#AVR" and "AVR" in n.doc.bloques
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.Yes)
+    v.master.quitar("AVR")
+    assert not [c for c in v.master.doc.componentes.values() if c.definido] and "AVR" in n.doc.bloques
+    # deshacer la conversión cierra la pestaña del interior
+    v.pestanas.setCurrentWidget(p)
+    while p.historial.puede_deshacer:
+        p.mover_historial(-1)
+    assert not p.doc.bloques and not v.interiores
+
+
+def test_bloques_uno_dentro_de_otro_se_dibujan(v):
+    p = v.agregar(modelos.en_bloque())
+    for n in list(p.doc.bloques):
+        q = v.abrir_bloque(p, n)
+        assert not q.lienzo.imagen().isNull() and "Sin errores" in q.mensajes.item(0).text(), q.mensajes.item(0).text()
+    assert len(v.interiores) == 2
+    p.historial.marcar_guardado()
+    v.cerrar_pestana(v.pestanas.indexOf(p))
+    assert not v.interiores and p not in v.paginas
+
+
+def test_escribir_una_subrutina(v):
+    p = v.agregar(modelos.rele())
+    d = Propiedades(p.doc, "LOGICA", p)
+    d.campos["MEMORIAS"].setText("desde, hecho, 2mal")
+    assert "2MAL" in d.nota.text()
+    d.campos["MEMORIAS"].setText("desde, hecho, cuenta")
+    d.campos["PASO"].setText(d.campos["PASO"].text() + "\ncuenta = cuenta + 1.0   ! Así queda")
+    d.accept()
+    assert d.result() == QDialog.Accepted, d.nota.text()
+    p.cambio()
+    p.regenerar()
+    assert p.doc.componentes["LOGICA"].params["PASO"].endswith("! Así queda")
+    assert p.resultado.codigo and "LOGICA.CUENTA" in p.doc.orden_var and p.variables.var.rowCount() == 4
+    assert not p.lienzo.imagen().isNull()
+
+
+def test_que_se_puede_perturbar(v):
+    q = v.agregar(modelos.sexs()).pruebas
+    ver = lambda: [w.isVisibleTo(q) for w in (q.que, q.forma, q.par, q.solo)]
+    op = [q.que.itemText(i) for i in range(q.que.count())]
+    assert op[0].startswith("Señal V") and "CON KA" in op and ver() == [True, True, False, True]
+    q.forma.setCurrentIndex(3)
+    assert ver()[2] and "Frecuencia" in q.rotulo_par.text()
+    q.que.setCurrentIndex(op.index("CON KA"))
+    assert ver() == [True, False, False, True]
+    q.ensayo.setCurrentIndex(1)
+    assert ver() == [False] * 4

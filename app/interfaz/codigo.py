@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import QPlainTextEdit
 
 class _Colores(QSyntaxHighlighter):
     REGLAS = [(r"\b(SUBROUTINE|END|IF|THEN|RETURN|SELECT|CASE|DEFAULT|DO|CALL|USE|INCLUDE|IMPLICIT|NONE|INTEGER|REAL|CHARACTER|"
-               r"CONTAINS|INTENT|IN|LEN)\b", "#0b4f9e", True),
+               r"CONTAINS|INTENT|IN|OUT|LEN|FUNCTION|LOGICAL|ELSE|ELSEIF|WHILE|EXIT|CYCLE|BLOCK)\b", "#0b4f9e", True),
               (r"\b\w+_MODE[123]\b", "#7b1fa2", False), (r"\b(GET|SET)_\w+", "#00695c", False),
               (r"(?<![\w.])\d+\.?\d*(E[+-]?\d+)?\b", "#9a4b00", False), (r"'[^']*'", "#2e7d32", False), (r"!.*$", "#6b7785", False)]
 
@@ -19,7 +19,7 @@ class _Colores(QSyntaxHighlighter):
             f.setForeground(QColor(c))
             if negrita:
                 f.setFontWeight(QFont.Bold)
-            self.r.append((re.compile(t), f))
+            self.r.append((re.compile(t, re.I), f))
 
     def highlightBlock(self, t):
         for r, f in self.r:

@@ -38,6 +38,7 @@ def test_escalon_contra_el_estandar_en_las_dos_versiones():
     d.barra = "4021"                       # la prueba usa siempre su propio caso, no la barra del .dyr
     p = v.agregar(d)
     q = p.pruebas
+    q.ensayo.setCurrentIndex(q.ensayo.findData("vref"))
     q.otra.setChecked(True)
     q.estandar.setPlainText("1 'SEXS' 1 0.1 10.0 100.0 0.05 0.0 5.0 /")
     assert corre(p), q.estado.text()
@@ -63,12 +64,51 @@ def test_errores_de_la_prueba():
     v = Ventana()
     p = v.agregar(modelos.tgov1())
     q = p.pruebas
-    assert [q.ensayo.itemData(i) for i in range(q.ensayo.count())] == ["gref", "aislado", "falla", "flat"]
+    assert [q.ensayo.itemData(i) for i in range(q.ensayo.count())] == ["senal", "gref", "aislado", "falla", "flat"]
+    q.ensayo.setCurrentIndex(1)
     q.t.setText("diez")
     assert not corre(p) and "duración" in q.estado.text()
     q.t.setText("5")
     p.doc.con[2].valor = "0.3"             # VMAX por debajo de la potencia inicial
     assert corre(p)
     assert q.corridas[0][3] and "VALVULA" in q.estado.text(), q.estado.text()
+    p.historial.marcar_guardado()
+    v.close()
+
+
+@psse
+def test_perturbar_el_modelo_solo():
+    v = Ventana()
+    p = v.agregar(modelos.en_bloque())
+    q = p.pruebas
+    assert q.ensayo.currentData() == "senal" and q.solo.isChecked()
+    q.t.setText("5")
+    assert corre(p), q.estado.text()
+    d = q.corridas[0][1]
+    assert max(d["ETRM"]) - min(d["ETRM"]) < 1e-4                    # la máquina no se entera
+    vistas = [q.senales.item(i).text() for i in range(q.senales.count()) if q.senales.item(i).checkState()]
+    assert len(vistas) == 2 and all("(señal)" in x for x in vistas) and "sobrepico" in q.estado.text()
+    dlls = dict(q.dlls)
+    q.que.setCurrentIndex(q.que.findText("CON KA"))
+    q.amp.setText("5")
+    assert corre(p) and q.dlls == dlls, q.estado.text()              # cambiar qué se perturba no recompila
+    p.historial.marcar_guardado()
+    v.close()
+
+
+@psse
+def test_rele_avisa_y_no_maniobra_si_esta_solo():
+    v = Ventana()
+    p = v.agregar(modelos.rele(accion="BAT_DIST_MACHINE_TRIP,1,'1'"))
+    q = p.pruebas
+    q.amp.setText("0.3")
+    q.t.setText("3")
+    assert corre(p), q.estado.text()
+    assert "actua por sobretension" in q.estado.text() and "en la red haria: disparo de maquina" in q.estado.text()
+    d = q.corridas[0][1]
+    assert max(d["POWR"]) - min(d["POWR"]) < 1e-3
+    q.solo.setChecked(False)
+    assert corre(p), q.estado.text()
+    assert abs(q.corridas[0][1]["POWR"][-1]) < 1e-3 and "haria" not in q.estado.text()
     p.historial.marcar_guardado()
     v.close()

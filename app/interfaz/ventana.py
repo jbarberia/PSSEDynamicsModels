@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import QAction, QApplication, QFileDialog, QLineEdit, QMain
 
 from ..nucleo import Documento
 from .lienzo import Master
-from .pagina import Pagina
+from .pagina import Pagina, PaginaBloque
 
 ESTILO = """
 QMainWindow, QWidget#encabezado { background: #eef1f5; }
@@ -35,6 +35,8 @@ class Ventana(QMainWindow):
         self._menus()
         self.pestanas.currentChanged.connect(self._al_cambiar)
         self.nuevo()
+        if self.master.malos:
+            self.avisar("No se pudieron leer estos bloques de Master: " + ", ".join(self.master.malos))
 
     # ---- menús -------------------------------------------------------------------------------------------------------
     def _menus(self):
@@ -72,6 +74,7 @@ class Ventana(QMainWindow):
         girar = accion(m, "Girar", lambda: self._lienzo() and self._lienzo().girar(), "Ctrl+R")
         accion(m, "Espejar", lambda: self._lienzo() and self._lienzo().girar(True), "Ctrl+M")
         accion(m, "Agrupar…", lambda: self._lienzo() and self._lienzo().agrupar(), "Ctrl+G")
+        accion(m, "Convertir en bloque…", lambda: self._lienzo() and self._lienzo().convertir(), "Ctrl+B")
         accion(m, "Desagrupar", lambda: self._lienzo() and self._lienzo().desagrupar(), "Ctrl+Shift+G")
         m = b.addMenu("&Ver")
         todo = accion(m, "Ver todo", lambda: self._lienzo() and self._lienzo().ver_todo(), "Ctrl+0")
@@ -97,17 +100,56 @@ class Ventana(QMainWindow):
             "<b>Vista:</b> Ctrl+rueda acerca, botón central desplaza, Ctrl+0 muestra todo.",
             "<b>Girar y espejar:</b> Ctrl+R y Ctrl+M.",
             "<b>Grupos:</b> Ctrl+G agrupa lo elegido y Ctrl+Mayús+G desagrupa. Alt+clic elige un solo elemento del grupo.",
+            "<b>Bloques propios:</b> Ctrl+B convierte lo elegido en un bloque. Con doble clic se cambian sus datos y con «Abrir el bloque» se "
+            "entra. Clic derecho > Guardar en Master lo deja para otros modelos.",
+            "<b>Fortran:</b> el bloque «Fortran del usuario» lleva una subrutina escrita a mano; ahí se elige si corre en MODE 2, MODE 3 o T-ENTRY.",
             "<b>Pruebas:</b> la pestaña de abajo compila el modelo, lo corre en PSSE y grafica la respuesta.")))
 
     # ---- acciones ----------------------------------------------------------------------------------------------------
     @property
     def pagina(self):
         w = self.pestanas.currentWidget()
-        return w if isinstance(w, Pagina) else None
+        return w if isinstance(w, (Pagina, PaginaBloque)) else None
 
     @property
     def paginas(self):
         return [w for w in map(self.pestanas.widget, range(self.pestanas.count())) if isinstance(w, Pagina)]
+
+    @property
+    def interiores(self):
+        return [w for w in map(self.pestanas.widget, range(self.pestanas.count())) if isinstance(w, PaginaBloque)]
+
+    def abrir_bloque(self, duena, nombre):
+        """Pestaña con el interior de un bloque, al lado de la de su modelo. Sin nombre, vuelve al modelo."""
+        if not nombre:
+            self.pestanas.setCurrentWidget(duena)
+            return None
+        for p in self.interiores:
+            if p.duena is duena and p.nombre == nombre:
+                self.pestanas.setCurrentWidget(p)
+                return p
+        p = PaginaBloque(duena, nombre)
+        p.abrir_bloque.connect(lambda n: self.abrir_bloque(duena, n))
+        p.cerrar.connect(lambda: self._sacar(p))
+        self._conectar(p)
+        ultimo = max([self.pestanas.indexOf(duena)] + [self.pestanas.indexOf(q) for q in self.interiores if q.duena is duena])
+        self.pestanas.setCurrentIndex(self.pestanas.insertTab(ultimo + 1, p, p.titulo))
+        p.lienzo.ver_todo()
+        return p
+
+    def _sacar(self, p):
+        i = self.pestanas.indexOf(p)
+        if i >= 0:
+            p.duena.recargado.disconnect(p.refrescar)
+            self.pestanas.removeTab(i)
+            p.deleteLater()
+
+    def _conectar(self, p):
+        p.titulo_cambiado.connect(lambda: self._titulo(p))
+        p.aviso.connect(self.avisar)
+        p.lienzo.modo_cambiado.connect(self._modo)
+        p.lienzo.biblioteca_cambiada.connect(self.master.recargar)
+        p.sub.currentChanged.connect(self._al_cambiar)
 
     def _pag(self, f, *a):
         if self.pagina:
@@ -163,10 +205,8 @@ class Ventana(QMainWindow):
 
     def agregar(self, doc, ruta=None):
         p = Pagina(doc, ruta)
-        p.titulo_cambiado.connect(lambda: self._titulo(p))
-        p.aviso.connect(self.avisar)
-        p.lienzo.modo_cambiado.connect(self._modo)
-        p.sub.currentChanged.connect(self._al_cambiar)
+        self._conectar(p)
+        p.abrir_bloque.connect(lambda n: self.abrir_bloque(p, n))
         self.pestanas.setCurrentIndex(self.pestanas.addTab(p, p.titulo))
         p.lienzo.ver_todo()
         return p
@@ -174,7 +214,7 @@ class Ventana(QMainWindow):
     def _titulo(self, p):
         i = self.pestanas.indexOf(p)
         self.pestanas.setTabText(i, p.titulo)
-        self.pestanas.setTabToolTip(i, p.ruta or "Sin guardar")
+        self.pestanas.setTabToolTip(i, "Bloque del usuario" if isinstance(p, PaginaBloque) else p.ruta or "Sin guardar")
 
     def abrir(self, ruta=None):
         if not ruta:
@@ -212,9 +252,13 @@ class Ventana(QMainWindow):
 
     def cerrar_pestana(self, i):
         p = self.pestanas.widget(i)
-        if isinstance(p, Pagina) and self._puede_cerrar(p):
+        if isinstance(p, PaginaBloque):
+            self._sacar(p)
+        elif isinstance(p, Pagina) and self._puede_cerrar(p):
+            for q in [q for q in self.interiores if q.duena is p]:
+                self._sacar(q)
             p.pruebas.cerrar()
-            self.pestanas.removeTab(i)
+            self.pestanas.removeTab(self.pestanas.indexOf(p))
             p.deleteLater()
 
     def closeEvent(self, e):

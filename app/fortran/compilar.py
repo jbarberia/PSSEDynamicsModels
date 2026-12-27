@@ -7,6 +7,7 @@ import sys
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")          # el compilador mezcla codificaciones
     version, dll = int(sys.argv[1]), os.path.abspath(sys.argv[2])
     fuentes = [os.path.abspath(f) for f in sys.argv[3:]]
     os.makedirs(os.path.dirname(dll), exist_ok=True)

@@ -1,0 +1,78 @@
+{
+ "formato": 2,
+ "nombre": "RELE59",
+ "clase": "REL",
+ "descripcion": "Sobretension con temporizado",
+ "psse": 36,
+ "barra": "1",
+ "maquina": "1",
+ "componentes": [
+  {
+   "id": "VT",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "ETERM"
+   }
+  },
+  {
+   "id": "LOGICA",
+   "tipo": "FORTRAN",
+   "x": 16,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "ENTRADAS": "V",
+    "SALIDAS": "",
+    "MEMORIAS": "DESDE, HECHO",
+    "DONDE": "AUTO",
+    "CALCULO": "",
+    "INICIO": "DESDE = -1.0\nHECHO = 0.0",
+    "PASO": "! arranca al pasar el umbral y actúa al cumplirse el tiempo\nIF (V > VMAX) THEN\n   IF (DESDE < 0.0) DESDE = TIEMPO\n   IF (TIEMPO - DESDE >= TD - 0.5*DT .AND. HECHO == 0.0) THEN\n      CALL AVISA('actua por sobretension')\n      BAT_DIST_MACHINE_TRIP,1,'1'\n      HECHO = 1.0\n   END IF\nELSE\n   DESDE = -1.0\nEND IF",
+    "INVERSA": "",
+    "SUBPROGRAMAS": ""
+   }
+  }
+ ],
+ "cables": [
+  {
+   "id": "C1",
+   "puntos": [
+    [
+     4,
+     0
+    ],
+    [
+     10,
+     0
+    ]
+   ]
+  }
+ ],
+ "con": [
+  {
+   "nombre": "VMAX",
+   "valor": "1.05",
+   "unidad": "pu",
+   "descripcion": "Umbral"
+  },
+  {
+   "nombre": "TD",
+   "valor": "0.1",
+   "unidad": "s",
+   "descripcion": "Temporizado"
+  }
+ ],
+ "icon": [],
+ "grupos": {},
+ "orden_var": [
+  "LOGICA.DESDE",
+  "LOGICA.HECHO",
+  "LOGICA.ULTIMO"
+ ],
+ "bloques": {}
+}

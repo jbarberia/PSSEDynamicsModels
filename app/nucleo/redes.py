@@ -15,7 +15,7 @@ def en_cable(p, cable):
 
 
 def firma(doc):
-    return {(c.id, p.nombre) for c in doc.componentes.values() for p in c.puertos()}, set(doc.cables)
+    return {(c.id, p.nombre, p.x, p.y) for c in doc.componentes.values() for p in c.puertos()}, set(doc.cables)
 
 
 class Redes:
@@ -102,9 +102,9 @@ class Redes:
             if not e:
                 for id, p in self.receptores[r]:
                     m.append(Mensaje("error", "%s: la entrada %s no recibe ninguna señal" % (id, p), id))
-        for (id, p), r in self.red_de.items():
-            if p == "S" and not self.receptores[r]:
-                m.append(Mensaje("aviso", "%s: la salida no se usa" % id, id))
+        for r, e in self.emisores.items():
+            if not self.receptores[r]:
+                m += [Mensaje("aviso", "%s: la salida%s no se usa" % (id, "" if p == "S" else " " + p), id) for id, p in e]
         for i, xy in self.sueltas:
             m.append(Mensaje("aviso", "Cable con una punta sin conectar", i))
         return m

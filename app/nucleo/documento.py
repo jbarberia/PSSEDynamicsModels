@@ -5,7 +5,7 @@ import re
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 
-from ..catalogo import BLOQUES, CLASES, Puerto
+from ..catalogo import BLOQUES, CLASES, Puerto, definido, lista
 from .expresiones import nombres_param, renombrar
 
 FORMATO = 2
@@ -32,7 +32,12 @@ class Componente:
 
     @property
     def bloque(self):
-        return BLOQUES[self.tipo]
+        return self.definiciones.bloque(self.tipo[1:]) if self.definido else BLOQUES[self.tipo]
+
+    @property
+    def definido(self):
+        """Los bloques del usuario tienen de tipo «#NOMBRE»."""
+        return self.tipo.startswith("#")
 
     def puertos(self):
         """Puertos con su posición en el lienzo."""
@@ -41,6 +46,8 @@ class Componente:
             dx, dy = girar(p.x, p.y, self.rot, self.espejo)
             r.append(Puerto(p.nombre, p.sentido, self.x + dx, self.y + dy))
         return r
+
+    definiciones = None        # las del documento al que pertenece; no se guarda
 
     @property
     def limitado(self):
@@ -68,6 +75,34 @@ class FilaIcon:
     descripcion: str = ""
 
 
+class Definiciones(OrderedDict):
+    """Interiores de los bloques del usuario. No se modifican en el lugar: se reemplazan enteros."""
+
+    def __setitem__(self, n, d):
+        self.__dict__.setdefault("cache", {}).pop(n, None)
+        super().__setitem__(n, d)
+
+    def bloque(self, n):
+        cache = self.__dict__.setdefault("cache", {})
+        if n not in self:
+            return definido(n, {"componentes": [], "con": [], "icon": [], "descripcion": ""})
+        if n not in cache:
+            cache[n] = definido(n, self[n]), None
+        return cache[n][0]
+
+    def interior(self, n):
+        b, doc = self.bloque(n), self.cache[n][1]
+        if doc is None:
+            doc = Documento.de_dict(self[n])
+            doc.compartir(self)
+            self.cache[n] = b, doc
+        return doc
+
+    def clear(self):
+        self.__dict__["cache"] = {}
+        super().clear()
+
+
 class Documento:
     def __init__(self, nombre="MODELO", clase="EXC"):
         self.nombre, self.clase = nombre, clase
@@ -78,7 +113,23 @@ class Documento:
         self.cables = OrderedDict()
         self.con, self.icon = [], []
         self.grupos = OrderedDict()               # nombre -> ids de componentes y cables
-        self.orden_var = []                       # nombres de scopes y referencias, en el orden de las VAR
+        self.orden_var = []                       # scopes, referencias y memorias de Fortran, en el orden de las VAR
+        self.bloques = Definiciones()             # bloques del usuario: nombre -> interior, como lo da a_dict()
+
+    @property
+    def es_bloque(self):
+        return self.clase == "BLOQUE"
+
+    def _nuevo(self, *a):
+        c = Componente(*a)
+        c.definiciones = self.bloques
+        return c
+
+    def compartir(self, bloques):
+        """El interior de un bloque usa las definiciones del modelo que lo contiene."""
+        self.bloques = bloques
+        for c in self.componentes.values():
+            c.definiciones = bloques
 
     # ---- edición -----------------------------------------------------------------------------------------------------
     def nombre_libre(self, base):
@@ -90,15 +141,18 @@ class Documento:
 
     def agregar(self, tipo, x=0, y=0, id=None, rot=0, espejo=False, **params):
         id = id or self.nombre_libre({"RETARDO": "LAG", "ADELANTO": "LDLG", "INTEGRADOR": "INT", "SUMADOR": "SUM",
-                                      "GANANCIA": "GAN", "REFERENCIA": "REF", "CONSTANTE": "CTE", "SATURACION": "SAT"}.get(tipo, tipo))
+                                      "GANANCIA": "GAN", "REFERENCIA": "REF", "CONSTANTE": "CTE", "SATURACION": "SAT", "FORTRAN": "F",
+                                      "PUERTO_E": "ENT", "PUERTO_S": "SAL"}.get(tipo, tipo.lstrip("#")))
         if id in self.componentes:
             raise ValueError("Ya existe un componente «%s»" % id)
-        p = BLOQUES[tipo].defectos()
+        if tipo.startswith("#") and tipo[1:] not in self.bloques:
+            raise ValueError("No está la definición del bloque %s" % tipo[1:])
+        p = self._nuevo(id, tipo).bloque.defectos()
         for k, v in params.items():
             if k not in p:
                 raise ValueError("%s no tiene el parámetro %s" % (tipo, k))
             p[k] = str(v)
-        c = self.componentes[id] = Componente(id, tipo, int(x), int(y), rot % 4, bool(espejo), dict(p))
+        c = self.componentes[id] = self._nuevo(id, tipo, int(x), int(y), rot % 4, bool(espejo), dict(p))
         self.ordenar_var()
         return c
 
@@ -161,7 +215,9 @@ class Documento:
             raise ValueError("Ya existe un componente «%s»" % nuevo)
         self.componentes = OrderedDict((nuevo if k == viejo else k, c) for k, c in self.componentes.items())
         self.componentes[nuevo].id = nuevo
-        self.orden_var = [nuevo if v == viejo else v for v in self.orden_var]
+        sep = "_" if self.componentes[nuevo].definido else "."
+        self.orden_var = [nuevo if v == viejo else nuevo + v[len(viejo):] if v.startswith(viejo + sep) else v
+                          for v in self.orden_var]
         for g in self.grupos.values():
             g[:] = [nuevo if i == viejo else i for i in g]
 
@@ -178,13 +234,32 @@ class Documento:
         fila.nombre = nuevo
         for c in self.componentes.values():
             for p in c.bloque.parametros:
-                if viejo and p.clase in ("expresion", "puntos", "icon"):
+                if viejo and p.clase in ("expresion", "puntos", "icon", "codigo"):
                     c.params[p.nombre] = renombrar(c.params[p.nombre], viejo, nuevo)
 
     def ordenar_var(self):
-        hay = [c.id for c in self.componentes.values() if c.tipo in ("SCOPE", "REFERENCIA")]
+        hay = [v for v, _, _ in self.variables()]
         self.orden_var = [v for v in self.orden_var if v in hay]
         self.orden_var += [v for v in hay if v not in self.orden_var]
+
+    def plano(self):
+        """Componentes con los bloques del usuario desarmados."""
+        if not any(c.definido for c in self.componentes.values()):
+            return self
+        from .plano import aplanar
+        return aplanar(self).doc
+
+    def variables(self):
+        """[(nombre, descripción, componente que la define)] sin ordenar."""
+        r = []
+        for c in self.plano().componentes.values():
+            if c.tipo in ("SCOPE", "REFERENCIA"):
+                r.append((c.id, c.params["DESCRIPCION"], c.id))
+            elif c.tipo == "FORTRAN":
+                r += [("%s.%s" % (c.id, m), "Memoria de %s" % c.id, c.id) for m in lista(c.params["MEMORIAS"])]
+                if c.params["PASO"].strip():
+                    r.append((c.id + ".ULTIMO", "Tiempo del último paso", c.id))
+        return r
 
     def mover(self, ids, dx, dy):
         """Desplaza lo seleccionado. Los cables que quedan afuera siguen al puerto o al cable que tocaban."""
@@ -219,18 +294,101 @@ class Documento:
     # ---- numeración --------------------------------------------------------------------------------------------------
     def estados(self):
         """[(id, posición en el bloque, descripción)] en orden de STATE."""
-        return [(c.id, i, d) for c in self.componentes.values() for i, d in enumerate(c.bloque.estados)]
+        return [(c.id, i, d) for c in self.plano().componentes.values() for i, d in enumerate(c.bloque.estados)]
 
     @property
     def ic(self):
         return CLASES[self.clase].ic
+
+    @property
+    def it(self):
+        return CLASES[self.clase].it
+
+    # ---- bloques del usuario -----------------------------------------------------------------------------------------
+    def dependencias(self, nombres):
+        """Definiciones que hacen falta para usar esos bloques, con los que tienen adentro."""
+        r, faltan = OrderedDict(), list(nombres)
+        while faltan:
+            n = faltan.pop(0)
+            if n in self.bloques and n not in r:
+                r[n] = self.bloques[n]
+                faltan += [c["tipo"][1:] for c in r[n]["componentes"] if c["tipo"].startswith("#")]
+        return r
+
+    def traer_bloques(self, defs):
+        """Incorpora definiciones. Si ya hay otra distinta con ese nombre, entra con uno nuevo. Devuelve {nombre: nombre usado}."""
+        usa = {}
+        for n, d in defs.items():
+            m, k = n, 2
+            while m in self.bloques and self.bloques[m] != d:
+                m, k = "%s_%d" % (n, k), k + 1
+            usa[n] = m
+        for n, d in defs.items():
+            if usa[n] not in self.bloques:
+                d = json.loads(json.dumps(d))
+                d["nombre"] = usa[n]
+                for c in d["componentes"]:
+                    if c["tipo"][1:] in usa and c["tipo"].startswith("#"):
+                        c["tipo"] = "#" + usa[c["tipo"][1:]]
+                self.bloques[usa[n]] = d
+        return usa
+
+    def poner_bloque(self, nombre, d):
+        """Cambia el interior de un bloque y acomoda los parámetros en todos los lugares donde se usa."""
+        viejo, self.bloques[nombre] = self.bloques.get(nombre), d
+        if viejo is None:
+            return
+        cambio = {}
+        for clase in ("con", "icon"):
+            a, b = [f["nombre"] for f in viejo[clase]], [f["nombre"] for f in d[clase]]
+            dif = [(x, y) for x, y in zip(a, b) if x != y]
+            if len(a) == len(b) and len(dif) == 1:          # se renombró un parámetro: conserva su valor
+                cambio[dif[0][1]] = dif[0][0]
+        defectos = self.bloques.bloque(nombre).defectos()
+
+        def acomoda(q):
+            return {n: q.get(cambio.get(n, n), v) for n, v in defectos.items()}
+        for c in self.componentes.values():
+            if c.tipo == "#" + nombre:
+                c.params = acomoda(c.params)
+        for n, x in list(self.bloques.items()):
+            if any(c["tipo"] == "#" + nombre and acomoda(c["params"]) != c["params"] for c in x["componentes"]):
+                x = json.loads(json.dumps(x))
+                for c in x["componentes"]:
+                    if c["tipo"] == "#" + nombre:
+                        c["params"] = acomoda(c["params"])
+                self.bloques[n] = x
+        self.ordenar_var()
+
+    def renombrar_bloque(self, viejo, nuevo):
+        nuevo = nuevo.strip().upper()
+        if nuevo == viejo:
+            return viejo
+        if not NOMBRE.match(nuevo) or len(nuevo) > 16:
+            raise ValueError("Nombre no válido: letras, números y _, hasta 16, empezando con letra")
+        if nuevo in self.bloques:
+            raise ValueError("Ya existe un bloque «%s»" % nuevo)
+        todos = json.loads(json.dumps(self.bloques))
+        self.bloques.clear()
+        for n, d in todos.items():
+            for c in d["componentes"]:
+                if c["tipo"] == "#" + viejo:
+                    c["tipo"] = "#" + nuevo
+            if n == viejo:
+                n = d["nombre"] = nuevo
+            self.bloques[n] = d
+        for c in self.componentes.values():
+            if c.tipo == "#" + viejo:
+                c.tipo = "#" + nuevo
+        return nuevo
 
     # ---- copiar y pegar ----------------------------------------------------------------------------------------------
     def copiar(self, ids):
         ids = set(ids)
         usados = {n for i in ids if i in self.componentes for p in self.componentes[i].bloque.parametros
                   for n in nombres_param(p, self.componentes[i].params[p.nombre])}
-        return {"grupos": {n: g for n, g in self.grupos.items() if set(g) <= ids},
+        tipos = [self.componentes[i].tipo[1:] for i in ids if i in self.componentes and self.componentes[i].definido]
+        return {"bloques": self.dependencias(tipos), "grupos": {n: g for n, g in self.grupos.items() if set(g) <= ids},
                 "con": [asdict(f) for f in self.con if f.nombre in usados],
                 "icon": [asdict(f) for f in self.icon if f.nombre in usados],
                 "componentes": [asdict(c) for i, c in self.componentes.items() if i in ids],
@@ -239,11 +397,13 @@ class Documento:
     def pegar(self, datos, dx=0, dy=0):
         """Pega con nombres nuevos si hacen falta y trae los CON e ICON que falten. Devuelve los ids creados."""
         creados, nuevo, hay = [], {}, {f.nombre for f in self.con + self.icon}
+        usa = self.traer_bloques(datos.get("bloques", {}))
         self.con += [FilaCon(**f) for f in datos["con"] if f["nombre"] not in hay]
         self.icon += [FilaIcon(**f) for f in datos["icon"] if f["nombre"] not in hay]
         for d in datos["componentes"]:
             id = d["id"] if d["id"] not in self.componentes else self.nombre_libre(d["id"])
-            self.agregar(d["tipo"], d["x"] + dx, d["y"] + dy, id, d["rot"], d["espejo"], **d["params"])
+            tipo = "#" + usa[d["tipo"][1:]] if d["tipo"].startswith("#") else d["tipo"]
+            self.agregar(tipo, d["x"] + dx, d["y"] + dy, id, d["rot"], d["espejo"], **d["params"])
             creados.append(id)
             nuevo[d["id"]] = id
         for d in datos["cables"]:
@@ -257,12 +417,15 @@ class Documento:
 
     # ---- archivo -----------------------------------------------------------------------------------------------------
     def a_dict(self):
-        return {"formato": FORMATO, "nombre": self.nombre, "clase": self.clase, "descripcion": self.descripcion,
+        r = {"formato": FORMATO, "nombre": self.nombre, "clase": self.clase, "descripcion": self.descripcion,
                 "psse": self.psse, "barra": self.barra, "maquina": self.maquina,
                 "componentes": [asdict(c) for c in self.componentes.values()],
                 "cables": [{"id": c.id, "puntos": [list(p) for p in c.puntos]} for c in self.cables.values()],
                 "con": [asdict(f) for f in self.con], "icon": [asdict(f) for f in self.icon],
                 "grupos": {n: list(g) for n, g in self.grupos.items()}, "orden_var": list(self.orden_var)}
+        if not self.es_bloque:
+            r["bloques"] = dict(self.bloques)
+        return r
 
     @classmethod
     def de_dict(cls, d):
@@ -272,17 +435,20 @@ class Documento:
         o.descripcion, o.barra, o.maquina = d["descripcion"], d["barra"], d["maquina"]
         o.psse = d["psse"]
         o.orden_var = list(d["orden_var"])
+        for n, b in d.get("bloques", {}).items():
+            o.bloques[n] = b
         for c in d["componentes"]:
-            p = BLOQUES[c["tipo"]].defectos()
+            p = {} if c["tipo"].startswith("#") else BLOQUES[c["tipo"]].defectos()
             p.update(c["params"])
-            o.componentes[c["id"]] = Componente(**dict(c, params=dict(p)))
+            o.componentes[c["id"]] = o._nuevo(c["id"], c["tipo"], c["x"], c["y"], c["rot"], c["espejo"], dict(p))
         for c in d["cables"]:
             o.cables[c["id"]] = Cable(c["id"], [tuple(p) for p in c["puntos"]])
         o.con = [FilaCon(**f) for f in d["con"]]
         o.icon = [FilaIcon(**f) for f in d["icon"]]
         o.grupos = OrderedDict((n, list(g)) for n, g in d["grupos"].items())
         o._limpiar_grupos()
-        o.ordenar_var()
+        if not o.es_bloque:                        # un interior recién usa sus definiciones cuando se lo comparte
+            o.ordenar_var()
         return o
 
     def guardar(self, ruta):

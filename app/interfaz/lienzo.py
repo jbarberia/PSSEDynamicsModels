@@ -1,12 +1,15 @@
 """Lienzo del diagrama: selección, mover, modo cable (Ctrl+W), copiar, pegar, girar."""
 import json
+import os
 
 from PyQt5.QtCore import QMimeData, QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QCursor, QDrag, QPainter, QPen, QPixmap
-from PyQt5.QtWidgets import QApplication, QGraphicsScene, QGraphicsView, QInputDialog, QMenu
+from PyQt5.QtWidgets import QApplication, QGraphicsScene, QGraphicsView, QInputDialog, QMenu, QMessageBox
 
+from .. import biblioteca
 from ..catalogo import BLOQUES, FAMILIAS
 from ..nucleo import Documento, Redes
+from ..nucleo.convertir import convertir
 from ..nucleo.documento import girar, ortogonal, simplificar
 from ..nucleo.redes import en_cable, firma
 from . import dibujo as D
@@ -20,6 +23,8 @@ class Lienzo(QGraphicsView):
     abrir_propiedades = pyqtSignal(str)
     modo_cambiado = pyqtSignal(bool)
     aviso = pyqtSignal(str)
+    abrir_bloque = pyqtSignal(str)         # nombre de la definición
+    biblioteca_cambiada = pyqtSignal()
 
     def __init__(self, doc, solo_lectura=False):
         super().__init__()
@@ -174,6 +179,33 @@ class Lienzo(QGraphicsView):
             self.doc.agrupar(self.elegidos, n.strip())
             self._cambio()
 
+    def convertir(self):
+        """Lo elegido pasa a ser un bloque con entradas, salidas y parámetros propios."""
+        if self.solo_lectura or not self.elegidos & set(self.doc.componentes):
+            self.aviso.emit("Primero elegir los componentes que van en el bloque")
+            return
+        n, ok = QInputDialog.getText(self, "Convertir en bloque", "Nombre del bloque:")
+        if ok and n.strip():
+            try:
+                b = convertir(self.doc, set(self.elegidos), n)
+            except ValueError as e:
+                QMessageBox.warning(self, "Convertir en bloque", str(e))
+                return
+            self.elegidos = {b.id}
+            self._cambio()
+
+    def guardar_en_master(self, nombre):
+        if os.path.exists(biblioteca.ruta(nombre)) and QMessageBox.question(
+                self, "Guardar en Master", "Ya hay un bloque %s en Master. ¿Reemplazarlo?" % nombre) != QMessageBox.Yes:
+            return
+        try:
+            biblioteca.guardar(self.doc, nombre)
+        except OSError as e:
+            QMessageBox.critical(self, "Guardar en Master", str(e))
+            return
+        self.biblioteca_cambiada.emit()
+        self.aviso.emit("%s quedó en Master, en «Mis bloques»" % nombre)
+
     def desagrupar(self):
         if not self.solo_lectura and self.doc.desagrupar(self.elegidos):
             self._cambio()
@@ -242,6 +274,9 @@ class Lienzo(QGraphicsView):
     def insertar(self, tipo, punto=None):
         punto = punto or self.mapToScene(self.viewport().rect().center())
         c = self.doc.agregar(tipo, *self._grilla(punto))
+        if c.definido:                     # los datos que llevan su mismo nombre en la planilla quedan enlazados
+            hay = {f.nombre for f in self.doc.con + self.doc.icon}
+            c.params.update({n: n for n in c.params if n in hay})
         self.elegidos = {c.id}
         self._cambio()
         return c
@@ -303,6 +338,7 @@ class Lienzo(QGraphicsView):
                 doc = Documento.de_dict(antes.a_dict())
                 doc.mover(self.elegidos, *d)
                 for i, c in doc.componentes.items():
+                    c.definiciones = self.doc.bloques
                     self.doc.componentes[i] = c
                 self.doc.cables = doc.cables
                 self._arrastre = (ini, antes, d, pos)
@@ -364,12 +400,17 @@ class Lienzo(QGraphicsView):
                 self.viewport().update()
             if i in self.doc.componentes:
                 m.addAction("Propiedades…", lambda: self.abrir_propiedades.emit(i))
+                if self.doc.componentes[i].definido:
+                    b = self.doc.componentes[i].tipo[1:]
+                    m.addAction("Abrir el bloque", lambda: self.abrir_bloque.emit(b))
+                    m.addAction("Guardar en Master", lambda: self.guardar_en_master(b))
             m.addAction("Copiar", self.copiar)
             m.addAction("Cortar", self.cortar)
             m.addAction("Girar", self.girar)
             m.addAction("Espejar", lambda: self.girar(True))
             m.addAction("Borrar", self.borrar)
             m.addSeparator()
+            m.addAction("Convertir en bloque…", self.convertir)
             m.addAction("Agrupar", self.agrupar).setEnabled(len(self.elegidos) > 1)
             m.addAction("Desagrupar", self.desagrupar).setEnabled(any(self.elegidos & set(g) for g in self.doc.grupos.values()))
         else:
@@ -381,6 +422,10 @@ class Lienzo(QGraphicsView):
                 for b in BLOQUES.values():
                     if b.familia == f:
                         s.addAction(b.titulo, lambda t=b.tipo: self.insertar(t, q))
+            if self.doc.bloques:
+                s = ins.addMenu("Bloques de este modelo")
+                for n in self.doc.bloques:
+                    s.addAction(n, lambda n=n: self.insertar("#" + n, q))
         m.exec_(e.globalPos())
 
     def wheelEvent(self, e):
@@ -441,6 +486,18 @@ class Master(Lienzo):
     """Biblioteca: un ejemplar de cada bloque, para copiar y pegar o arrastrar."""
 
     def __init__(self):
+        super().__init__(self._armar(), solo_lectura=True)
+        self._medir()
+
+    def recargar(self):
+        self.elegidos = set()
+        self.poner(self._armar())
+        self._medir()
+
+    def _medir(self):
+        self.setSceneRect(-60, -30, 1220, self.alto * G + 30)
+
+    def _armar(self):
         doc, self.titulos = Documento("MASTER"), []
         y = 0
         for f in FAMILIAS:
@@ -451,8 +508,37 @@ class Master(Lienzo):
                     y += 11
                 doc.agregar(b.tipo, 8 + 19 * (n % 6), y + (2 if b.tipo == "SCOPE" else 0))
             y += 9
-        super().__init__(doc, solo_lectura=True)
-        self.setSceneRect(-60, -30, 1220, y * G + 30)
+        propios, self.malos = biblioteca.leer()
+        if propios:
+            self.titulos.append(("Mis bloques", y))
+            y += 7
+            for n, (nombre, defs) in enumerate(propios):
+                if n and n % 6 == 0:
+                    y += 13
+                usa = doc.traer_bloques(defs)
+                alto = doc._nuevo("X", "#" + usa[nombre]).bloque.alto
+                doc.agregar("#" + usa[nombre], 8 + 19 * (n % 6), y + max(0, alto // 2 - 2))
+            y += 13
+        self.alto = y
+        return doc
+
+    def contextMenuEvent(self, e):
+        i = self._en(self.mapToScene(e.pos()))
+        if i in self.doc.componentes and self.doc.componentes[i].definido:
+            n = self.doc.componentes[i].tipo[1:]
+            m = QMenu(self)
+            m.addAction("Copiar", lambda: (setattr(self, "elegidos", {i}), self.copiar()))
+            m.addAction("Quitar de Master…", lambda: self.quitar(n))
+            m.exec_(e.globalPos())
+
+    def quitar(self, nombre):
+        if QMessageBox.question(self, "Quitar de Master", "Se borra el archivo %s. Los modelos que ya usan el bloque no cambian. "
+                                "¿Quitarlo?" % biblioteca.ruta(nombre)) == QMessageBox.Yes:
+            try:
+                biblioteca.quitar(nombre)
+            except OSError as e:
+                QMessageBox.critical(self, "Quitar de Master", str(e))
+            self.recargar()
 
     def dibujar_extra(self, p):
         for t, y in self.titulos:
@@ -460,4 +546,6 @@ class Master(Lienzo):
             p.setPen(QPen(QColor("#c9d2de"), 1))
             p.drawLine(QPointF(0, y * G + 18), QPointF(1120, y * G + 18))
         for c in self.doc.componentes.values():
-            D._texto(p, QRectF(c.x * G - 90, c.y * G + 36, 180, 14), c.bloque.titulo, 11, D.TENUE)
+            abajo = 36 if not c.definido else c.bloque.alto * G / 2 + 18
+            if c.bloque.titulo != c.tipo[1:]:
+                D._texto(p, QRectF(c.x * G - 90, c.y * G + abajo, 180, 14), c.bloque.titulo, 11, D.TENUE)

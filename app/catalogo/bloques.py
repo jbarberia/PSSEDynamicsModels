@@ -8,7 +8,8 @@ Parametro = namedtuple("Parametro", "nombre defecto descripcion clase opciones")
 
 
 def _p(nombre, defecto, descripcion, clase="expresion", opciones=()):
-    """clase: expresion (número, CON o cuenta) | puntos (tabla «x,y; x,y») | opcion | texto | icon (nombre de un ICON)"""
+    """clase: expresion (número, CON o cuenta) | puntos (tabla «x,y; x,y») | opcion | texto |
+    nombres (lista separada por comas) | codigo (Fortran) | icon (nombre de un ICON)"""
     return Parametro(nombre, defecto, descripcion, clase, tuple(opciones))
 
 
@@ -35,12 +36,16 @@ class Bloque:
             return 4, 2 * len(params["SIGNOS"])
         if self.tipo in ("MAXIMO", "MINIMO"):
             return self.ancho, max(4, 2 * _entero(params.get("ENTRADAS"), 2))
+        if self.tipo == "FORTRAN":
+            return self.ancho, max(4, 2 * max(len(lista(params["ENTRADAS"])), len(lista(params["SALIDAS"]))))
         return self.ancho, self.alto
 
     def puertos(self, params):
         if self._puertos is not None:
             return [Puerto(*p) for p in self._puertos]
         a, _ = self.medidas(params)
+        if self.tipo == "FORTRAN":
+            return a_los_lados(lista(params["ENTRADAS"]), lista(params["SALIDAS"]), a)
         s = Puerto("S", "S", a // 2, 0)
         if self.tipo == "SUMADOR":
             n = len(params.get("SIGNOS", ""))
@@ -52,6 +57,32 @@ class Bloque:
             n = _entero(params.get("ENTRADAS"), 2)
             return [Puerto("E%d" % (i + 1), "E", -a // 2, 2 * i - (n - 1)) for i in range(n)] + [s]
         return [Puerto("E1", "E", -a // 2, 0), s]
+
+
+def lista(texto):
+    return [x.strip().upper() for x in str(texto).split(",") if x.strip()]
+
+
+def a_los_lados(entradas, salidas, ancho):
+    r = [Puerto(n, "E", -ancho // 2, 2 * i - (len(entradas) - 1)) for i, n in enumerate(entradas)]
+    return r + [Puerto(n, "S", ancho // 2, 2 * i - (len(salidas) - 1)) for i, n in enumerate(salidas)]
+
+
+def definido(nombre, d):
+    """Bloque hecho por el usuario. `d` es su interior, como lo guarda Documento.a_dict()."""
+    ps = {t: [c["id"] for c in sorted((c for c in d["componentes"] if c["tipo"] == t), key=lambda c: (c["y"], c["x"]))]
+          for t in ("PUERTO_E", "PUERTO_S")}
+    b = Bloque("#" + nombre, d["descripcion"] or nombre, "Mis bloques",
+               [_p(f["nombre"], f["valor"], _con_unidad(f)) for f in d["con"]]
+               + [_p(f["nombre"], f["valor"], f["descripcion"] or f["nombre"], "icon") for f in d["icon"]],
+               ancho=12, alto=max(4, 2 * max(len(ps["PUERTO_E"]), len(ps["PUERTO_S"]))))
+    b._puertos = a_los_lados(ps["PUERTO_E"], ps["PUERTO_S"], 12)
+    return b
+
+
+def _con_unidad(f):
+    t = f["descripcion"] or f["nombre"]
+    return "%s (%s)" % (t, f["unidad"]) if f["unidad"] else t
 
 
 def _entero(v, defecto):
@@ -115,6 +146,18 @@ _LISTA = [
             _p("FUERA", "MANTIENE", "Fuera de la tabla", "opcion", ("MANTIENE", "EXTRAPOLA"))]),
     Bloque("SELECTOR", "Selector por ICON", "No lineales",
            [_p("ICON", "", "ICON que elige: 0 pasa E1, otro valor pasa E2", "icon")], puertos=_DOS, ancho=6),
+
+    Bloque("FORTRAN", "Fortran del usuario", "Propios",
+           [_p("ENTRADAS", "U", "Entradas, separadas por comas", "nombres"), _p("SALIDAS", "Y", "Salidas", "nombres"),
+            _p("MEMORIAS", "", "Memorias (cada una es una VAR)", "nombres"),
+            _p("DONDE", "AUTO", "«Una vez por paso» corre en", "opcion", ("AUTO", "MODE2", "MODE3", "TENTRY")),
+            _p("CALCULO", "Y = U", "Cálculo", "codigo"), _p("INICIO", "", "Inicio", "codigo"),
+            _p("PASO", "", "Una vez por paso", "codigo"), _p("INVERSA", "", "Inversa", "codigo"),
+            _p("SUBPROGRAMAS", "", "Subrutinas y funciones", "codigo")], ancho=12),
+    Bloque("PUERTO_E", "Entrada de un bloque", "Propios", [_p("DESCRIPCION", "", "Descripción", "texto")],
+           puertos=[("S", "S", 4, 0)], alto=2),
+    Bloque("PUERTO_S", "Salida de un bloque", "Propios", [_p("DESCRIPCION", "", "Descripción", "texto")],
+           puertos=[("E1", "E", -4, 0)], alto=2),
 ]
 BLOQUES = OrderedDict((b.tipo, b) for b in _LISTA)
 FAMILIAS = list(OrderedDict.fromkeys(b.familia for b in _LISTA))

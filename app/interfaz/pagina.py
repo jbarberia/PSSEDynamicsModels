@@ -3,12 +3,13 @@ import os
 import sys
 
 from PyQt5.QtCore import QProcess, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+from PyQt5.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                              QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from ..catalogo import CLASES
 from ..fortran import generar
-from ..nucleo import Historial
+from ..nucleo import Documento, Historial, Mensaje
+from ..nucleo.expresiones import nombres_param
 from .codigo import Codigo
 from .lienzo import Lienzo
 from .planilla import Planilla, Variables
@@ -19,6 +20,8 @@ from .propiedades import DatosModelo, Propiedades
 class Pagina(QWidget):
     titulo_cambiado = pyqtSignal()
     aviso = pyqtSignal(str)
+    abrir_bloque = pyqtSignal(str)
+    recargado = pyqtSignal()               # cambió algo que pueden mostrar las pestañas de sus bloques
 
     def __init__(self, doc, ruta=None):
         super().__init__()
@@ -85,6 +88,7 @@ class Pagina(QWidget):
         self.lienzo.editado.connect(self.cambio)
         self.lienzo.abrir_propiedades.connect(self.propiedades)
         self.lienzo.aviso.connect(self.aviso)
+        self.lienzo.abrir_bloque.connect(self.abrir_bloque)
         for w in (self.con, self.icon, self.variables):
             w.editado.connect(self.cambio)
         for w in (self.con, self.icon):
@@ -103,6 +107,7 @@ class Pagina(QWidget):
         self.historial.registrar(self.doc)
         self.titulo_cambiado.emit()
         self._demora.start()
+        self.recargado.emit()
 
     def _cargar(self):
         self.version.blockSignals(True)
@@ -113,6 +118,7 @@ class Pagina(QWidget):
         self.icon.cargar()
         self.regenerar()
         self.titulo_cambiado.emit()
+        self.recargado.emit()
 
     def regenerar(self):
         self._demora.stop()
@@ -162,6 +168,8 @@ class Pagina(QWidget):
             self.lienzo.elegidos = {d.c.id}
             self.cambio()
             self.regenerar()
+            if d.abrir:
+                self.abrir_bloque.emit(d.c.tipo[1:])
 
     def editar_datos(self):
         if DatosModelo(self.doc, self).exec_():
@@ -266,3 +274,168 @@ class Pagina(QWidget):
             it.setForeground(Qt.darkRed)
         self.mensajes.insertItem(0, it)
         self.mensajes.scrollToTop()
+
+
+class PaginaBloque(QWidget):
+    """Interior de un bloque del usuario. No se guarda por separado: cada cambio va al modelo que lo contiene."""
+    titulo_cambiado = pyqtSignal()
+    aviso = pyqtSignal(str)
+    abrir_bloque = pyqtSignal(str)
+    cerrar = pyqtSignal()
+
+    def __init__(self, duena, nombre):
+        super().__init__()
+        self.duena, self.nombre = duena, nombre
+        self.doc = self._leer()
+        self.historial = Historial(self.doc)
+        self.lienzo = Lienzo(self.doc)
+        self.con, self.icon = Planilla("CON", lambda: self.doc), Planilla("ICON", lambda: self.doc)
+        for w, t in ((self.con, "Parámetros"), (self.icon, "Parámetros enteros (ICON)")):
+            w.rotular(t)
+        datos = QSplitter()
+        datos.addWidget(self.con)
+        datos.addWidget(self.icon)
+        datos.setSizes([640, 400])
+        self.encabezado = QLabel()
+        arriba = QWidget()
+        arriba.setObjectName("encabezado")
+        h = QHBoxLayout(arriba)
+        h.setContentsMargins(10, 4, 8, 4)
+        h.addWidget(self.encabezado)
+        h.addStretch()
+        for t, f in (("Nombre y descripción…", self.renombrar), ("Guardar en Master", lambda: self.lienzo.guardar_en_master(self.nombre)),
+                     ("Ir al modelo", lambda: self.abrir_bloque.emit(""))):
+            b = QPushButton(t)
+            b.clicked.connect(lambda _, g=f: g())
+            h.addWidget(b)
+        self.sub = QTabWidget()
+        self.sub.setTabPosition(QTabWidget.South)
+        self.sub.setDocumentMode(True)
+        self.sub.addTab(self.lienzo, "Diagrama")
+        self.sub.addTab(datos, "Parámetros")
+        self.mensajes = QListWidget()
+        self.mensajes.itemClicked.connect(lambda it: it.data(Qt.UserRole) and self.ir_a(it.data(Qt.UserRole)))
+        div = QSplitter(Qt.Vertical)
+        div.addWidget(self.sub)
+        div.addWidget(self.mensajes)
+        div.setStretchFactor(0, 1)
+        div.setSizes([700, 90])
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        v.addWidget(arriba)
+        v.addWidget(div)
+        self.lienzo.editado.connect(self.cambio)
+        self.lienzo.abrir_propiedades.connect(self.propiedades)
+        self.lienzo.aviso.connect(self.aviso)
+        self.lienzo.abrir_bloque.connect(self.abrir_bloque)
+        for w in (self.con, self.icon):
+            w.editado.connect(self.cambio)
+            w.problema.connect(lambda t: QMessageBox.warning(self, "Parámetros", t))
+        duena.recargado.connect(self.refrescar)
+        self._mostrar()
+
+    def _leer(self):
+        d = Documento.de_dict(self.duena.doc.bloques[self.nombre])
+        d.compartir(self.duena.doc.bloques)
+        return d
+
+    def refrescar(self):
+        """El modelo cambió por otro lado: deshacer, otra pestaña..."""
+        bs = self.duena.doc.bloques
+        if self.nombre not in bs:
+            self.cerrar.emit()
+            return
+        if bs[self.nombre] != self.doc.a_dict():
+            self.doc = self._leer()
+            self.historial.registrar(self.doc)
+        elif self.doc.bloques is not bs:
+            self.doc.compartir(bs)
+        self._mostrar()
+
+    def cambio(self):
+        self.historial.registrar(self.doc)
+        self.duena.doc.poner_bloque(self.nombre, self.doc.a_dict())
+        self.duena.cambio()                # avisa a todas las pestañas, también a ésta
+
+    def mover_historial(self, paso):
+        if self.historial.puede_deshacer if paso < 0 else self.historial.puede_rehacer:
+            self.doc = self.historial.mover(paso)
+            self.doc.compartir(self.duena.doc.bloques)
+            self.duena.doc.poner_bloque(self.nombre, self.doc.a_dict())
+            self.duena.cambio()
+
+    def _mostrar(self):
+        self.lienzo.poner(self.doc)
+        self.con.cargar()
+        self.icon.cargar()
+        usos = sum(c.tipo == "#" + self.nombre for d in [self.duena.doc] + [
+            self.duena.doc.bloques.interior(n) for n in self.duena.doc.bloques] for c in d.componentes.values())
+        self.encabezado.setText("<b>%s</b> &nbsp; %s &nbsp; <span style='color:#5d6b7e'>bloque de %s, usado %d %s</span>" % (
+            self.nombre, self.doc.descripcion, self.duena.doc.nombre, usos, "vez" if usos == 1 else "veces"))
+        ms = self.lienzo.redes.mensajes()
+        hay = {f.nombre for f in self.doc.con + self.doc.icon}
+        for c in self.doc.componentes.values():
+            for p in c.bloque.parametros:
+                if p.clase in ("expresion", "puntos", "icon") and not (p.nombre in ("VMAX", "VMIN") and c.bloque.limitable and not c.limitado):
+                    for n in sorted(nombres_param(p, c.params[p.nombre]) - hay):
+                        ms.append(Mensaje("error", "%s: «%s» no está en los parámetros del bloque" % (c.id, n), c.id))
+        self.lienzo.con_error = {m.id for m in ms if m.nivel == "error"}
+        self.mensajes.clear()
+        for m in sorted(ms, key=lambda m: m.nivel != "error"):
+            it = QListWidgetItem(("Error: " if m.nivel == "error" else "Aviso: ") + m.texto)
+            it.setForeground(Qt.darkRed if m.nivel == "error" else Qt.darkYellow)
+            it.setData(Qt.UserRole, m.id)
+            self.mensajes.addItem(it)
+        if not ms:
+            self.mensajes.addItem("Sin errores en este bloque")
+        self.titulo_cambiado.emit()
+
+    def regenerar(self):
+        self._mostrar()
+        self.duena.regenerar()
+
+    def ir_a(self, id):
+        self.sub.setCurrentWidget(self.lienzo)
+        self.lienzo.mostrar(id)
+
+    def propiedades(self, id):
+        d = Propiedades(self.doc, id, self)
+        if d.exec_():
+            self.lienzo.elegidos = {d.c.id}
+            self.cambio()
+            if d.abrir:
+                self.abrir_bloque.emit(d.c.tipo[1:])
+
+    def renombrar(self):
+        n, ok = QInputDialog.getText(self, "Bloque", "Nombre:", text=self.nombre)
+        if not ok:
+            return
+        t, ok = QInputDialog.getText(self, "Bloque", "Descripción:", text=self.doc.descripcion)
+        if not ok:
+            return
+        self.poner_nombre(n, t)
+
+    def poner_nombre(self, nombre, descripcion):
+        try:
+            nuevo = self.duena.doc.renombrar_bloque(self.nombre, nombre)
+        except ValueError as e:
+            QMessageBox.warning(self, "Bloque", str(e))
+            return
+        self.nombre = self.doc.nombre = nuevo
+        self.doc.descripcion = descripcion.strip()
+        self.cambio()
+
+    @property
+    def titulo(self):
+        return "%s › %s" % (self.duena.doc.nombre, self.nombre)
+
+    # lo que se pide desde los menús y es del modelo entero
+    def guardar(self, como=False):
+        return self.duena.guardar(como)
+
+    def exportar(self):
+        self.duena.exportar()
+
+    def compilar(self):
+        self.duena.compilar()
