@@ -6,7 +6,7 @@ from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 
 from ..catalogo import BLOQUES, CLASES, Puerto
-from .expresiones import nombres_en, renombrar
+from .expresiones import nombres_param, renombrar
 
 FORMATO = 2
 NOMBRE = re.compile(r"[A-Z][A-Z0-9_]*\Z")
@@ -90,7 +90,7 @@ class Documento:
 
     def agregar(self, tipo, x=0, y=0, id=None, rot=0, espejo=False, **params):
         id = id or self.nombre_libre({"RETARDO": "LAG", "ADELANTO": "LDLG", "INTEGRADOR": "INT", "SUMADOR": "SUM",
-                                      "GANANCIA": "GAN", "REFERENCIA": "REF", "CONSTANTE": "CTE"}.get(tipo, tipo))
+                                      "GANANCIA": "GAN", "REFERENCIA": "REF", "CONSTANTE": "CTE", "SATURACION": "SAT"}.get(tipo, tipo))
         if id in self.componentes:
             raise ValueError("Ya existe un componente «%s»" % id)
         p = BLOQUES[tipo].defectos()
@@ -178,7 +178,7 @@ class Documento:
         fila.nombre = nuevo
         for c in self.componentes.values():
             for p in c.bloque.parametros:
-                if viejo and p.clase in ("expresion", "icon"):
+                if viejo and p.clase in ("expresion", "puntos", "icon"):
                     c.params[p.nombre] = renombrar(c.params[p.nombre], viejo, nuevo)
 
     def ordenar_var(self):
@@ -229,7 +229,7 @@ class Documento:
     def copiar(self, ids):
         ids = set(ids)
         usados = {n for i in ids if i in self.componentes for p in self.componentes[i].bloque.parametros
-                  if p.clase in ("expresion", "icon") for n in nombres_en(self.componentes[i].params[p.nombre])}
+                  for n in nombres_param(p, self.componentes[i].params[p.nombre])}
         return {"grupos": {n: g for n, g in self.grupos.items() if set(g) <= ids},
                 "con": [asdict(f) for f in self.con if f.nombre in usados],
                 "icon": [asdict(f) for f in self.icon if f.nombre in usados],

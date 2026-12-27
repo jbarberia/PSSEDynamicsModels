@@ -180,3 +180,62 @@ def avr_pid(nombre="AVRPID"):
     cadena(d, "VREF", "SUM1", "REG", "EXCIT", "EFD1")
     unir(d, "VT", "S", "SUM1", "E2", (12, 8))
     return d
+
+
+def ieeet1_sat(nombre="MIIEEET1S"):
+    """IEEET1 completo: excitatriz con integrador y realimentación KE*EFD + EFD*SE(EFD)."""
+    d = Documento(nombre, "EXC")
+    d.descripcion = "IEEE tipo 1 con saturacion de la excitatriz"
+    d.con = [FilaCon(n, v) for n, v in (("TR", "0.02"), ("KA", "50.0"), ("TA", "0.05"), ("VRMAX", "6.0"), ("VRMIN", "-6.0"),
+                                        ("KE", "0.5"), ("TE", "0.4"), ("KF", "0.05"), ("TF", "1.0"),
+                                        ("E1", "2.0"), ("SE1", "0.1"), ("E2", "3.0"), ("SE2", "0.3"))]
+    a = d.agregar
+    a("ENTRADA", 0, 0, "VREF", SENAL="VREF")
+    a("ENTRADA", 0, 10, "VC", SENAL="ECOMP")
+    a("RETARDO", 12, 10, "FILTRO", K="1", T="TR")
+    a("SUMADOR", 22, 0, "SUM1", SIGNOS="+--")
+    a("RETARDO", 32, 0, "REG", K="KA", T="TA", LIMITES="SI", VMAX="VRMAX", VMIN="VRMIN")
+    a("SUMADOR", 44, 0, "SUM2", SIGNOS="+--")
+    a("INTEGRADOR", 54, 0, "EXCIT", T="TE")
+    a("GANANCIA", 54, 10, "GKE", K="KE", espejo=True)
+    a("SATURACION", 54, 18, "SAT", E1="E1", SE1="SE1", E2="E2", SE2="SE2", espejo=True)
+    a("WASHOUT", 40, -12, "ESTAB", K="KF", T="TF", espejo=True)
+    a("SALIDA", 70, 0, "EFD1", SENAL="EFD")
+    cadena(d, "VC", "FILTRO")
+    cadena(d, "VREF", "SUM1", "REG", "SUM2", "EXCIT", "EFD1")
+    unir(d, "FILTRO", "S", "SUM1", "E2", (22, 10))
+    d.conectar((62, 0), (62, 10), (57, 10))
+    d.conectar((62, 10), (62, 18), (58, 18))
+    unir(d, "GKE", "S", "SUM2", "E2", (44, 10))
+    unir(d, "SAT", "S", "SUM2", "E3", (40, 18), (40, -6), (44, -6))
+    d.conectar((62, 0), (62, -12), (44, -12))
+    unir(d, "ESTAB", "S", "SUM1", "E3", (22, -12))
+    return d
+
+
+TABLA_GOV = ((0.0, 0.0), (0.4, 0.2), (0.7, 0.75), (1.0, 1.0))
+CURVAS_GOV = (("EXPONENCIAL", "E*SE", 1.0, 1.0, 1.2, 1.1), ("POTENCIA", "SE", 1.0, 1.0, 1.2, 1.25),
+              ("CUADRATICA", "E*SE", 0.8, 1.0, 1.0, 1.4))
+
+
+def gov_curvas(nombre="GOVCURVA"):
+    """Una tabla y las tres saturaciones en serie, para comparar cada curva y su inversa con cuentas propias."""
+    d = Documento(nombre, "GOV")
+    a = d.agregar
+    a("ENTRADA", 0, 0, "GREF", SENAL="GREF")
+    a("ENTRADA", 0, 10, "DW", SENAL="SPEED")
+    a("SUMADOR", 12, 0, "SUM1", SIGNOS="+-")
+    a("RETARDO", 22, 0, "VALVULA", K="2.0", T="0.5")
+    for n, (x, y) in enumerate(TABLA_GOV, 1):
+        d.con += [FilaCon("X%d" % n, str(x)), FilaCon("Y%d" % n, str(y))]
+    a("TABLA", 36, 0, "T1", PUNTOS="; ".join("X%d,Y%d" % (n, n) for n in range(1, len(TABLA_GOV) + 1)))
+    ids = ["GREF", "SUM1", "VALVULA", "T1"]
+    for n, (f, s, e1, s1, e2, s2) in enumerate(CURVAS_GOV):
+        a("SATURACION", 50 + 14 * n, 0, "S%d" % (n + 1), FORMA=f, SALE=s, E1=e1, SE1=s1, E2=e2, SE2=s2)
+        ids.append("S%d" % (n + 1))
+    a("SALIDA", 94, 0, "PM", SENAL="PMECH")
+    cadena(d, *(ids + ["PM"]))
+    unir(d, "DW", "S", "SUM1", "E2", (12, 10))
+    for n, x in enumerate((28, 42, 56, 70, 85)):
+        a("SCOPE", x, 0, "Z%d" % n)
+    return d

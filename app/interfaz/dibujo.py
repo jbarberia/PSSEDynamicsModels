@@ -3,6 +3,7 @@ from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen, QPolygonF
 
 from ..nucleo.documento import girar
+from ..nucleo.expresiones import ErrorExpresion, constante, puntos
 
 G = 10
 TINTA, CABLE, TENUE = QColor("#16325c"), QColor("#1b1b1b"), QColor("#5d6b7e")
@@ -69,6 +70,15 @@ def _s(t):
 
 def _por(k, t):
     return t if k in ("1", "1.0") else "%s·%s" % (_par(k), t)
+
+
+def _puntos(texto):
+    """Los puntos de la tabla si son números; si dependen de CON, una curva de muestra."""
+    try:
+        r = [(constante(x), constante(y)) for x, y in puntos(texto)]
+    except ErrorExpresion:
+        r = [(None, None)]
+    return r if all(v is not None for xy in r for v in xy) else [(0, 0), (0.25, 0.12), (0.55, 0.62), (0.8, 0.9), (1, 1)]
 
 
 def componente(p, c, elegido=False, mal=False):
@@ -155,6 +165,26 @@ def componente(p, c, elegido=False, mal=False):
         p.drawLine(m + QPointF(0, -15), m + QPointF(0, 15))
         p.setPen(QPen(TINTA, 1.6))
         p.drawPath(curva)
+    elif t in ("SATURACION", "TABLA"):
+        if t == "TABLA":
+            xy = _puntos(q["PUNTOS"])
+        else:
+            xy = [(x / 10, max(0.0, x / 10 - 0.35) ** 2) for x in range(11)]
+        x0, x1, y0, y1 = (f(v[k] for v in xy) for k in (0, 1) for f in (min, max))
+        z = QRectF(m.x() - 28, m.y() - 13, 56, 26)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(TENUE, 0.6))
+        p.drawPolyline(QPolygonF([z.topLeft(), z.bottomLeft(), z.bottomRight()]))
+        p.setPen(QPen(TINTA, 1.6))
+        pts = [QPointF(z.left() + z.width() * (x - x0) / ((x1 - x0) or 1), z.bottom() - z.height() * (y - y0) / ((y1 - y0) or 1))
+               for x, y in xy]
+        p.drawPolyline(QPolygonF(pts))
+        if t == "TABLA":
+            p.setBrush(TINTA)
+            for o in pts:
+                p.drawEllipse(o, 1.4, 1.4)
+        else:
+            _texto(p, QRectF(z.left() + 2, z.top() - 3, 40, 14), "E·SE" if q["SALE"] == "E*SE" else "SE", 10)
     elif t == "SELECTOR":
         for u in c.puertos()[:2]:
             o = QPointF(u.x * G, u.y * G)

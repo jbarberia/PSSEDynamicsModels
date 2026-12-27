@@ -5,7 +5,7 @@ from collections import namedtuple
 
 from ..catalogo import CLASES, ENTRADAS, SALIDAS
 from ..nucleo.documento import NOMBRE
-from ..nucleo.expresiones import ErrorExpresion, nombres_en, real, traducir
+from ..nucleo.expresiones import ErrorExpresion, nombres_en, nombres_param, puntos, real, traducir
 from ..nucleo.redes import Mensaje, Redes
 from . import bloques as B
 from .dialecto import Dialecto, pos
@@ -13,6 +13,7 @@ from .orden import LazoAlgebraico, ordenar
 
 Resultado = namedtuple("Resultado", "codigo dyr mensajes")
 PASIVOS = ("ETIQUETA",)
+RESERVADOS = {"REVISA", "SATURA", "INV_SATURA", "CONTROL_SATURA", "TABLA", "INV_TABLA", "CONTROL_TABLA"}   # subprogramas propios
 
 
 def generar(doc, version=36):
@@ -66,6 +67,8 @@ class _Generador:
         doc = self.doc
         if not NOMBRE.match(doc.nombre) or len(doc.nombre) > 16:
             self.error("Nombre de modelo no válido: letras, números y _, hasta 16, empezando con letra")
+        elif doc.nombre in RESERVADOS:
+            self.error("El modelo no se puede llamar %s: es una función del código generado" % doc.nombre)
         self.lugar, self.valor, antes = {}, {}, len(self.mensajes)
         for clase, filas in (("CON", doc.con), ("ICON", doc.icon)):
             for n, f in enumerate(filas):
@@ -102,6 +105,12 @@ class _Generador:
                         q[p.nombre] = traducir(v, self._acceso)
                     except ErrorExpresion as e:
                         self.error("%s: %s %s" % (c.id, p.nombre, e), c.id)
+                elif p.clase == "puntos":
+                    usados |= nombres_param(p, v)
+                    try:
+                        q[p.nombre] = tuple([traducir(x, self._acceso) for x in eje] for eje in zip(*puntos(v)))
+                    except ErrorExpresion as e:
+                        self.error("%s: %s" % (c.id, e), c.id)
                 elif p.clase == "icon":
                     v = v.strip().upper()
                     usados.add(v)
@@ -121,9 +130,12 @@ class _Generador:
                 self.aviso("%s %s no se usa en el diagrama" % (self.lugar[n][0], n))
 
     def _numero(self, c, nombre):
-        """Valor del parámetro con los datos de la planilla, o None."""
+        return self._cuenta(c.params[nombre])
+
+    def _cuenta(self, texto):
+        """Valor de una expresión con los datos de la planilla, o None."""
         try:
-            t = traducir(c.params[nombre], lambda n: "(%r)" % float(self.valor[n]))
+            t = traducir(texto, lambda n: "(%r)" % float(self.valor[n]))
             return float(eval(t, {"__builtins__": {}}))
         except (ErrorExpresion, KeyError, ArithmeticError, SyntaxError, TypeError):
             return None
@@ -160,6 +172,8 @@ class _Generador:
                 a, b = self._numero(c, "VMAX"), self._numero(c, "VMIN")
                 if a is not None and b is not None and a < b:
                     self.error("%s: el límite superior es menor que el inferior" % c.id, c.id)
+            if c.tipo in B.CON_DATOS:
+                self._curva(c)
             for p in {"GANANCIA": ("K",), "RETARDO": ("K",), "ADELANTO": ("K",), "INTEGRADOR": ("T",),
                       "WASHOUT": ("T",)}.get(c.tipo, ()):
                 if self._numero(c, p) == 0.0:
@@ -172,6 +186,28 @@ class _Generador:
         self.ns = n
         self.l = {v: i for i, v in enumerate(doc.orden_var)}
         self.nv = len(doc.orden_var)
+
+    def _curva(self, c):
+        """Los mismos controles que hace el código en MODE 1, pero antes de compilar."""
+        if c.tipo == "TABLA":
+            try:
+                x, y = ([self._cuenta(t) for t in eje] for eje in zip(*puntos(c.params["PUNTOS"])))
+            except ErrorExpresion:
+                return
+            if None not in x and any(b <= a for a, b in zip(x, x[1:])):
+                self.error("%s: los X de la tabla tienen que ir de menor a mayor" % c.id, c.id)
+            self.repite = getattr(self, "repite", set())
+            if None not in y and len({(b > a) - (b < a) for a, b in zip(y, y[1:])}) > 1:
+                self.repite.add(c.id)
+            return
+        v = [self._numero(c, n) for n in ("E1", "SE1", "E2", "SE2")]
+        if None in v or v[1] == v[3] == 0:
+            return
+        e1, s1, e2, s2 = v
+        if e1 <= 0 or e2 <= e1 or s1 < 0 or e2 * s2 <= e1 * s1:
+            self.error("%s: tiene que ser 0 < E1 < E2 y E1·SE(E1) < E2·SE(E2)" % c.id, c.id)
+        elif s1 == 0 and c.params["FORMA"] != "CUADRATICA":
+            self.error("%s: con esta curva SE(E1) no puede ser cero" % c.id, c.id)
 
     # ---- cálculo (MODE 2 y 3) ----------------------------------------------------------------------------------------
     def _ks(self, id):
@@ -214,6 +250,10 @@ class _Generador:
     def _inicio(self):
         """Parte de lo que PSSE ya conoce (salidas EFD y PMECH, señales medidas y constantes) y despeja el resto."""
         self.r, self.sabe = [], set()
+        for c in self.activos:
+            if c.tipo in B.CON_DATOS:
+                self.r.append(B.control(c, self.p[c.id]))
+                self._revisa(c)
         pendientes, fin = [], []
         for c in self.activos:
             if c.tipo == "SALIDA" and SALIDAS[c.params["SENAL"]].conocida:
@@ -273,7 +313,11 @@ class _Generador:
             elif listo and len(set(ent[i] for i in falta)) == 1 and len(falta) == 1:
                 if c.tipo == "SELECTOR":
                     self.aviso("%s: al inicializar se supone elegida la entrada E%d" % (c.id, falta[0] + 1), c.id)
+                if c.id in getattr(self, "repite", ()):
+                    self.aviso("%s: al inicializar, si un valor se repite en la tabla se toma el X del primer tramo" % c.id, c.id)
                 self._define(ent[falta[0]], B.inverso(c, p, e, falta[0], v))
+                if c.tipo in B.CON_DATOS:
+                    self._revisa(c)
             else:
                 return False
             return True
@@ -440,7 +484,8 @@ class _Generador:
         return r + self._informe("'(7X,A)'", "'/'")
 
     def _revisa_sub(self):
-        if not self.ns:
+        tipos = {c.tipo for c in self.activos} & set(B.CON_DATOS)
+        if not self.ns and not tipos:
             return []
         s = """
         CONTAINS
@@ -457,6 +502,10 @@ class _Generador:
                  TXT = 'arranca por debajo del limite inferior'
               CASE (3)
                  TXT = 'tiene ganancia cero'
+              CASE (4)
+                 TXT = 'tiene datos de la curva no validos'
+              CASE (5)
+                 TXT = 'no llega al valor inicial con su curva'
               CASE DEFAULT
                  RETURN
               END SELECT
@@ -464,7 +513,8 @@ class _Generador:
               CALL REPORTS(%s, DBUF01, 1)
            END SUBROUTINE REVISA
         """ % (self.doc.nombre, self.d.lee("MACHID", "MC"), self.d.escalar("IPRT"))
-        return textwrap.dedent(s).strip().split("\n") + [""]
+        return (textwrap.dedent(s).strip() + "\n" + "".join(B.AUXILIARES[t] for t in sorted(tipos))).split("\n") + (
+            [] if tipos else [""])
 
     def _dyr(self):
         doc = self.doc

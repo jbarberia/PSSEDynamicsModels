@@ -1,12 +1,75 @@
 """Ventana de propiedades de un componente."""
 import re
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtWidgets import (QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+                             QPushButton, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..catalogo import CLASES, ENTRADAS, SALIDAS
-from ..nucleo import ErrorExpresion, FilaCon, nombres_en, traducir
-from ..nucleo.expresiones import constante
+from ..nucleo import ErrorExpresion, FilaCon, traducir
+from ..nucleo.expresiones import constante, nombres_param, puntos
+from .planilla import Tabla
+
+NOMBRES = {"SI": "Sí", "NO": "No", "E*SE": "E · SE(E)", "SE": "SE(E)", "CUADRATICA": "Cuadrática: B (E − A)² / E",
+           "EXPONENCIAL": "Exponencial: A e^(B E)", "POTENCIA": "Potencia: A E^B", "MANTIENE": "Mantiene el valor del extremo",
+           "EXTRAPOLA": "Sigue con la pendiente del último tramo"}
+
+
+class Puntos(QWidget):
+    """Tabla de X e Y. Se usa como un QLineEdit: el texto es «x,y; x,y». Copia y pega con Excel."""
+    textChanged = pyqtSignal(str)
+
+    def __init__(self, texto):
+        super().__init__()
+        self.tabla = Tabla(["X", "Y"])
+        self.tabla.setMinimumHeight(190)
+        self.tabla.setColumnWidth(0, 130)
+        self.tabla.itemChanged.connect(self._cambio)
+        self.tabla.pegado.connect(self.pegar)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.tabla)
+        self.setText(texto)
+
+    def _celda(self, f, c):
+        i = self.tabla.item(f, c)
+        return i.text().strip() if i else ""
+
+    def filas(self):
+        return [q for q in ([self._celda(f, 0), self._celda(f, 1)] for f in range(self.tabla.rowCount())) if any(q)]
+
+    def text(self):
+        return "; ".join(",".join(q) for q in self.filas())
+
+    def setText(self, t):
+        self.poner([[x.strip() for x in q.split(",")][:2] for q in t.split(";") if q.strip()])
+
+    def poner(self, filas):
+        """Siempre queda un renglón vacío para seguir cargando."""
+        self.tabla.blockSignals(True)
+        self.tabla.setRowCount(len(filas) + 1)
+        for f in range(len(filas) + 1):
+            q = (filas[f] if f < len(filas) else []) + ["", ""]
+            for c in (0, 1):
+                self.tabla.setItem(f, c, QTableWidgetItem(q[c]))
+        self.tabla.blockSignals(False)
+        self.textChanged.emit(self.text())
+
+    def _cambio(self, i):
+        if i.row() == self.tabla.rowCount() - 1 and i.text().strip():
+            self.tabla.blockSignals(True)
+            self.tabla.setRowCount(self.tabla.rowCount() + 1)
+            self.tabla.blockSignals(False)
+        self.textChanged.emit(self.text())
+
+    def pegar(self, f, _, datos):
+        c = max(0, self.tabla.currentColumn()) if max(map(len, datos)) == 1 else 0
+        filas = [[self._celda(k, 0), self._celda(k, 1)] for k in range(self.tabla.rowCount())]
+        filas += [["", ""] for _ in range(f + len(datos) - len(filas))]
+        for k, q in enumerate(datos):
+            for j, x in enumerate(q[:2 - c]):
+                filas[f + k][c + j] = x.strip().replace(",", ".")
+        self.poner([q for q in filas if any(q)])
 
 
 class Propiedades(QDialog):
@@ -28,19 +91,20 @@ class Propiedades(QDialog):
                 des = {"ENTRADA": ENTRADAS, "SALIDA": SALIDAS}.get(self.c.tipo, {})
                 ops = p.opciones if p.clase == "opcion" else [x.nombre for x in doc.icon]
                 for o in ops:
-                    w.addItem("%s: %s" % (o, des[o].descripcion) if o in des else {"SI": "Sí", "NO": "No"}.get(o, o), o)
+                    w.addItem("%s: %s" % (o, des[o].descripcion) if o in des else NOMBRES.get(o, o), o)
                 w.setCurrentIndex(w.findData(v))
                 w.currentIndexChanged.connect(self._mira)
                 if p.clase == "icon" and not doc.icon:
                     w.setPlaceholderText("La planilla no tiene ICON")
             else:
-                w = QLineEdit(v)
+                w = Puntos(v) if p.clase == "puntos" else QLineEdit(v)
                 w.textChanged.connect(self._mira)
-                if p.clase == "expresion":
-                    w.setCompleter(QCompleter(nombres, w))
-                    w.completer().setCaseSensitivity(Qt.CaseInsensitive)
+                if p.clase in ("expresion", "puntos"):
+                    if p.clase == "expresion":
+                        w.setCompleter(QCompleter(nombres, w))
+                        w.completer().setCaseSensitivity(Qt.CaseInsensitive)
                     b = QPushButton("Pasar a CON")
-                    b.setToolTip("Crea un CON con este valor y lo pone en su lugar")
+                    b.setToolTip("Crea un CON con cada valor y lo pone en su lugar")
                     b.setAutoDefault(False)
                     b.clicked.connect(lambda _, n=p.nombre: self._a_con(n))
                     caja = QWidget()
@@ -69,31 +133,40 @@ class Propiedades(QDialog):
         return (w.currentData() or "") if isinstance(w, QComboBox) else w.text().strip()
 
     def _a_con(self, n):
-        v = constante(self.valor(n))
+        w = self.campos[n]
+        if isinstance(w, Puntos):
+            w.poner([[self._con("%s%d" % (e, k + 1), x, "Punto %d, %s," % (k + 1, e)) for e, x in zip("XY", q)]
+                     for k, q in enumerate(w.filas())])
+        else:
+            w.setText(self._con(n, self.valor(n), next(p.descripcion for p in self.c.bloque.parametros if p.nombre == n)))
+
+    def _con(self, n, texto, des):
+        """Nombre del CON nuevo con ese valor, o el mismo texto si no es un número."""
+        v = constante(texto) if texto else None
         if v is None:
-            return
+            return texto
         base = re.sub(r"\W", "", "%s_%s" % (n, self.nombre.text().strip().upper()))
         hay, nombre, i = {x.nombre for x in self.doc.con + self.doc.icon} | set(self.nuevos), base, 2
         while nombre in hay:
             nombre, i = "%s_%d" % (base, i), i + 1
-        des = next(p.descripcion for p in self.c.bloque.parametros if p.nombre == n)
-        self.nuevos[nombre] = (self.valor(n) if nombres_en(self.valor(n)) == set() and _numero(self.valor(n)) else repr(v),
-                               "%s de %s" % (des, self.nombre.text().strip().upper()))
-        self.campos[n].setText(nombre)
+        self.nuevos[nombre] = (texto if _numero(texto) else repr(v), "%s de %s" % (des, self.nombre.text().strip().upper()))
+        return nombre
 
     def _faltan(self):
         hay = {x.nombre for x in self.doc.con + self.doc.icon}
         r = []
         for p in self.c.bloque.parametros:
-            if p.clase == "expresion" and self.filas[p.nombre].isEnabled():
-                r += [n for n in sorted(nombres_en(self.valor(p.nombre))) if n not in hay and n not in r]
+            if p.clase in ("expresion", "puntos") and self.filas[p.nombre].isEnabled():
+                r += [n for n in sorted(nombres_param(p, self.valor(p.nombre)), key=_orden) if n not in hay and n not in r]
         return r
 
     def _error(self):
         for p in self.c.bloque.parametros:
-            if p.clase == "expresion" and self.filas[p.nombre].isEnabled():
+            if p.clase in ("expresion", "puntos") and self.filas[p.nombre].isEnabled():
+                v = self.valor(p.nombre)
                 try:
-                    traducir(self.valor(p.nombre), lambda n: "X")
+                    for x in [y for q in puntos(v) for y in q] if p.clase == "puntos" else [v]:
+                        traducir(x, lambda n: "X")
                 except ErrorExpresion as e:
                     return "%s: %s" % (p.descripcion, e)
         return ""
@@ -110,7 +183,7 @@ class Propiedades(QDialog):
                 "<b>%s</b> = %s" % (n, self.nuevos.get(n, ("0.0",))[0]) for n in faltan)
         else:
             t = "Se puede escribir un número, el nombre de un CON o una cuenta, por ejemplo <i>1/TB</i>." if any(
-                p.clase == "expresion" for p in self.c.bloque.parametros) else ""
+                p.clase in ("expresion", "puntos") for p in self.c.bloque.parametros) else ""
         self.nota.setText(t)
 
     def accept(self):
@@ -127,11 +200,17 @@ class Propiedades(QDialog):
         for n in self.campos:
             v = self.valor(n)
             p = next(p for p in self.c.bloque.parametros if p.nombre == n)
-            self.c.params[n] = v.replace(" ", "") if n in ("SIGNOS", "ENTRADAS") else v.upper() if p.clase == "expresion" else v
+            self.c.params[n] = v.replace(" ", "") if n in ("SIGNOS", "ENTRADAS") else v.upper() if p.clase in ("expresion", "puntos") else v
         for n in faltan:
             v, d = self.nuevos.get(n, ("0.0", ""))
             self.doc.con.append(FilaCon(n, v, "", d))
         super().accept()
+
+
+def _orden(n):
+    """X1, Y1, X2, Y2... y no X1, X10, X2."""
+    m = re.match(r"([XY])(\d+)(_.*)\Z", n)
+    return (1, m.group(3), int(m.group(2)), m.group(1)) if m else (0, n, 0, "")
 
 
 def _numero(t):

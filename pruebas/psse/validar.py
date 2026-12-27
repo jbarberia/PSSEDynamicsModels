@@ -20,9 +20,10 @@ ESTANDAR = {
     "MISEXS": "1 'SEXS' 1 0.1 10.0 100.0 0.05 0.0 5.0 /\n",
     "MITGOV": "1 'SEXS' 1 0.1 10.0 100.0 0.05 0.0 5.0 /\n1 'TGOV1' 1 0.05 0.5 1.0 0.0 2.1 7.0 0.2 /\n",
     "MIIEEET1": "1 'IEEET1' 1 0.02 50.0 0.05 6.0 -6.0 0.5 0.4 0.05 1.0 0 3.0 0.0 4.0 0.0 /\n",
+    "MIIEEET1S": "1 'IEEET1' 1 0.02 50.0 0.05 6.0 -6.0 0.5 0.4 0.05 1.0 0 2.0 0.1 3.0 0.3 /\n",
 }
 EVENTOS = {"MISEXS": "vref falla", "MITGOV": "gref falla", "MIIEEET1": "vref falla", "AVRLAZO": "vref falla",
-           "AVRPID": "vref falla"}
+           "AVRPID": "vref falla", "MIIEEET1S": "vref falla", "GOVCURVA": "gref falla"}
 SENALES = ("ETRM", "EFD", "PMEC", "SPD", "POWR", "VARS")
 
 
@@ -57,7 +58,8 @@ def diferencia(a, b):
 def main():
     dt = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(RAIZ, ".claude", "scratchpad", "psse"))
     os.makedirs(dt, exist_ok=True)
-    docs = [modelos.sexs(), modelos.tgov1(), modelos.ieeet1(), modelos.avr_con_lazo(), modelos.avr_pid(), modelos.uno_de_cada()]
+    docs = [modelos.sexs(), modelos.tgov1(), modelos.ieeet1(), modelos.avr_con_lazo(), modelos.avr_pid(), modelos.ieeet1_sat(),
+            modelos.gov_curvas(), modelos.uno_de_cada()]
     fuentes, cambio = {34: [], 36: []}, set()
     for d in docs:
         for v in fuentes:
@@ -71,7 +73,7 @@ def main():
                 with open(ruta, "w", encoding="ascii") as f:
                     f.write(r.codigo)
         with open(os.path.join(dt, d.nombre + ".dyr"), "w") as f:
-            if d.nombre == "MITGOV":
+            if d.clase == "GOV":
                 f.write(ESTANDAR["MISEXS"])
             f.write(r.dyr)
     for n, t in ESTANDAR.items():

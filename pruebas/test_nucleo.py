@@ -13,7 +13,8 @@ def textos(r, nivel="error"):
     return [m.texto for m in r.mensajes if m.nivel == nivel]
 
 
-@pytest.mark.parametrize("hacer", [modelos.sexs, modelos.avr_con_lazo, modelos.tgov1, modelos.uno_de_cada])
+@pytest.mark.parametrize("hacer", [modelos.sexs, modelos.avr_con_lazo, modelos.tgov1, modelos.uno_de_cada,
+                                   modelos.gov_curvas, modelos.ieeet1_sat])
 def test_guardar_y_abrir(hacer, tmp_path):
     d = hacer()
     d.guardar(str(tmp_path / "m.json"))
@@ -169,3 +170,49 @@ def test_lineas_cortadas():
     for f in (modelos.uno_de_cada, modelos.avr_con_lazo):
         for v in (34, 36):
             assert max(map(len, generar(f(), v).codigo.split("\n"))) <= 132
+
+
+def test_tabla_con_puntos_de_la_planilla():
+    d = modelos.gov_curvas()
+    r = generar(d, 36)
+    assert not r.mensajes
+    assert "(/GET_CON(J), GET_CON(J+2), GET_CON(J+4), GET_CON(J+6)/)" in r.codigo.replace("&\n", "").replace("  ", "")
+    d.renombrar_fila(d.con[0], "XA")
+    assert d.componentes["T1"].params["PUNTOS"].startswith("XA,Y1; X2,Y2")
+    e = Documento("OTRO", "GOV")
+    e.pegar(d.copiar(["T1"]))
+    assert len(e.con) == 8
+    d.con[2].valor = "-1"
+    assert any("de menor a mayor" in t for t in textos(generar(d)))
+
+
+@pytest.mark.parametrize("mal", ["", "1,2", "1,2,3; 4,5", "0,0; ,1", "0,0; 1,NADA"])
+def test_tabla_mal_cargada(mal):
+    d = modelos.gov_curvas()
+    d.componentes["T1"].params["PUNTOS"] = mal
+    assert any(t.startswith("T1") for t in textos(generar(d)))
+
+
+def test_tabla_que_repite_valores_avisa():
+    d = modelos.gov_curvas()
+    d.con[3].valor = "0.0"
+    assert any("primer tramo" in t for t in textos(generar(d), "aviso"))
+
+
+def test_datos_de_saturacion():
+    d = modelos.ieeet1_sat()
+    for f in d.con[-4:]:
+        if f.nombre.startswith("SE"):
+            f.valor = "0"
+    assert not textos(generar(d))                    # los dos en cero: sin saturación
+    d.con[-1].valor = "0.3"
+    assert not textos(generar(d))
+    d.componentes["SAT"].params["FORMA"] = "POTENCIA"
+    assert any("no puede ser cero" in t for t in textos(generar(d)))
+    d.con[-2].valor = "1.0"
+    assert any("E1 < E2" in t for t in textos(generar(d)))
+
+
+def test_nombre_reservado():
+    d = modelos.gov_curvas("TABLA")
+    assert any("no se puede llamar" in t for t in textos(generar(d)))

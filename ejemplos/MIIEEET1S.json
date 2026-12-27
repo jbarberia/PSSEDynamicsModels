@@ -1,0 +1,439 @@
+{
+ "formato": 2,
+ "nombre": "MIIEEET1S",
+ "clase": "EXC",
+ "descripcion": "IEEE tipo 1 con saturacion de la excitatriz",
+ "psse": 36,
+ "barra": "1",
+ "maquina": "1",
+ "componentes": [
+  {
+   "id": "VREF",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "VREF"
+   }
+  },
+  {
+   "id": "VC",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": 10,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "ECOMP"
+   }
+  },
+  {
+   "id": "FILTRO",
+   "tipo": "RETARDO",
+   "x": 12,
+   "y": 10,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "K": "1",
+    "T": "TR",
+    "LIMITES": "NO",
+    "VMAX": "1.0",
+    "VMIN": "-1.0"
+   }
+  },
+  {
+   "id": "SUM1",
+   "tipo": "SUMADOR",
+   "x": 22,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SIGNOS": "+--"
+   }
+  },
+  {
+   "id": "REG",
+   "tipo": "RETARDO",
+   "x": 32,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "K": "KA",
+    "T": "TA",
+    "LIMITES": "SI",
+    "VMAX": "VRMAX",
+    "VMIN": "VRMIN"
+   }
+  },
+  {
+   "id": "SUM2",
+   "tipo": "SUMADOR",
+   "x": 44,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SIGNOS": "+--"
+   }
+  },
+  {
+   "id": "EXCIT",
+   "tipo": "INTEGRADOR",
+   "x": 54,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "T": "TE",
+    "LIMITES": "NO",
+    "VMAX": "1.0",
+    "VMIN": "-1.0"
+   }
+  },
+  {
+   "id": "GKE",
+   "tipo": "GANANCIA",
+   "x": 54,
+   "y": 10,
+   "rot": 0,
+   "espejo": true,
+   "params": {
+    "K": "KE"
+   }
+  },
+  {
+   "id": "SAT",
+   "tipo": "SATURACION",
+   "x": 54,
+   "y": 18,
+   "rot": 0,
+   "espejo": true,
+   "params": {
+    "SALE": "E*SE",
+    "FORMA": "CUADRATICA",
+    "E1": "E1",
+    "SE1": "SE1",
+    "E2": "E2",
+    "SE2": "SE2"
+   }
+  },
+  {
+   "id": "ESTAB",
+   "tipo": "WASHOUT",
+   "x": 40,
+   "y": -12,
+   "rot": 0,
+   "espejo": true,
+   "params": {
+    "K": "KF",
+    "T": "TF"
+   }
+  },
+  {
+   "id": "EFD1",
+   "tipo": "SALIDA",
+   "x": 70,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "EFD"
+   }
+  }
+ ],
+ "cables": [
+  {
+   "id": "C1",
+   "puntos": [
+    [
+     4,
+     10
+    ],
+    [
+     8,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C2",
+   "puntos": [
+    [
+     4,
+     0
+    ],
+    [
+     20,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C3",
+   "puntos": [
+    [
+     24,
+     0
+    ],
+    [
+     28,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C4",
+   "puntos": [
+    [
+     36,
+     0
+    ],
+    [
+     42,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C5",
+   "puntos": [
+    [
+     46,
+     0
+    ],
+    [
+     50,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C6",
+   "puntos": [
+    [
+     58,
+     0
+    ],
+    [
+     66,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C7",
+   "puntos": [
+    [
+     16,
+     10
+    ],
+    [
+     22,
+     10
+    ],
+    [
+     22,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "C8",
+   "puntos": [
+    [
+     62,
+     0
+    ],
+    [
+     62,
+     10
+    ],
+    [
+     57,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C9",
+   "puntos": [
+    [
+     62,
+     10
+    ],
+    [
+     62,
+     18
+    ],
+    [
+     58,
+     18
+    ]
+   ]
+  },
+  {
+   "id": "C10",
+   "puntos": [
+    [
+     51,
+     10
+    ],
+    [
+     44,
+     10
+    ],
+    [
+     44,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "C11",
+   "puntos": [
+    [
+     50,
+     18
+    ],
+    [
+     40,
+     18
+    ],
+    [
+     40,
+     -6
+    ],
+    [
+     44,
+     -6
+    ],
+    [
+     44,
+     -2
+    ]
+   ]
+  },
+  {
+   "id": "C12",
+   "puntos": [
+    [
+     62,
+     0
+    ],
+    [
+     62,
+     -12
+    ],
+    [
+     44,
+     -12
+    ]
+   ]
+  },
+  {
+   "id": "C13",
+   "puntos": [
+    [
+     36,
+     -12
+    ],
+    [
+     22,
+     -12
+    ],
+    [
+     22,
+     -2
+    ]
+   ]
+  }
+ ],
+ "con": [
+  {
+   "nombre": "TR",
+   "valor": "0.02",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "KA",
+   "valor": "50.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "TA",
+   "valor": "0.05",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "VRMAX",
+   "valor": "6.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "VRMIN",
+   "valor": "-6.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "KE",
+   "valor": "0.5",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "TE",
+   "valor": "0.4",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "KF",
+   "valor": "0.05",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "TF",
+   "valor": "1.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "E1",
+   "valor": "2.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "SE1",
+   "valor": "0.1",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "E2",
+   "valor": "3.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "SE2",
+   "valor": "0.3",
+   "unidad": "",
+   "descripcion": ""
+  }
+ ],
+ "icon": [],
+ "grupos": {},
+ "orden_var": []
+}

@@ -8,7 +8,7 @@ Parametro = namedtuple("Parametro", "nombre defecto descripcion clase opciones")
 
 
 def _p(nombre, defecto, descripcion, clase="expresion", opciones=()):
-    """clase: expresion (número, CON o cuenta) | opcion | texto | icon (nombre de un ICON)"""
+    """clase: expresion (número, CON o cuenta) | puntos (tabla «x,y; x,y») | opcion | texto | icon (nombre de un ICON)"""
     return Parametro(nombre, defecto, descripcion, clase, tuple(opciones))
 
 
@@ -105,6 +105,14 @@ _LISTA = [
     Bloque("MINIMO", "Mínimo", "No lineales", [_p("ENTRADAS", "2", "Cantidad de entradas (2 a 8)", "texto")], ancho=6),
     Bloque("BANDA", "Banda muerta", "No lineales",
            [_p("ALTO", "0.001", "Borde superior"), _p("BAJO", "-0.001", "Borde inferior")], ancho=6),
+    Bloque("SATURACION", "Saturación", "No lineales",
+           [_p("SALE", "E*SE", "Salida", "opcion", ("E*SE", "SE")),
+            _p("FORMA", "CUADRATICA", "Curva SE(E)", "opcion", ("CUADRATICA", "EXPONENCIAL", "POTENCIA")),
+            _p("E1", "3.0", "E1"), _p("SE1", "0.05", "SE(E1)"), _p("E2", "4.0", "E2, mayor que E1"),
+            _p("SE2", "0.3", "SE(E2)")]),
+    Bloque("TABLA", "Tabla por puntos", "No lineales",
+           [_p("PUNTOS", "0.0,0.0; 1.0,1.0", "Puntos, con X creciente", "puntos"),
+            _p("FUERA", "MANTIENE", "Fuera de la tabla", "opcion", ("MANTIENE", "EXTRAPOLA"))]),
     Bloque("SELECTOR", "Selector por ICON", "No lineales",
            [_p("ICON", "", "ICON que elige: 0 pasa E1, otro valor pasa E2", "icon")], puertos=_DOS, ancho=6),
 ]

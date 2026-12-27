@@ -339,3 +339,33 @@ def test_grupos(v, monkeypatch):
     tecla(l, Qt.Key_G, Qt.ControlModifier | Qt.ShiftModifier)
     assert "Regulador" not in p.doc.grupos
     l.imagen()
+
+
+def test_cargar_una_tabla(v):
+    """Se pega de Excel con coma decimal, se pasa a CON y quedan en orden en la planilla."""
+    p = v.paginas[-1]
+    traer(v, "TABLA", 20, 0, "T1")
+    traer(v, "SATURACION", 40, 0, "S1", FORMA="POTENCIA", SALE="SE")
+    d = Propiedades(p.doc, "T1", p)
+    w = d.campos["PUNTOS"]
+    d.setModal(True)                               # como se abre en el programa
+    d.show()
+    d.activateWindow()
+    app.processEvents()
+    w.tabla.setCurrentCell(0, 0)
+    w.tabla.setFocus()
+    QApplication.clipboard().setText("0\t0\n0,5\t0,3\n1\t0,9\n")
+    tecla(w.tabla, Qt.Key_V)
+    assert w.text() == "0,0; 0.5,0.3; 1,0.9" and w.tabla.rowCount() == 4
+    w.tabla.item(3, 0).setText("KT")
+    assert "cada punto" in d.nota.text()
+    w.tabla.item(3, 1).setText("2")
+    assert "KT" in d.nota.text() and w.tabla.rowCount() == 5
+    d._a_con("PUNTOS")
+    d.accept()
+    assert d.result() == QDialog.Accepted
+    p.cambio()
+    assert p.doc.componentes["T1"].params["PUNTOS"] == "X1_T1,Y1_T1; X2_T1,Y2_T1; X3_T1,Y3_T1; KT,Y4_T1"
+    assert [(f.nombre, f.valor) for f in p.doc.con] == [
+        ("KT", "0.0"), ("X1_T1", "0"), ("Y1_T1", "0"), ("X2_T1", "0.5"), ("Y2_T1", "0.3"), ("X3_T1", "1"), ("Y3_T1", "0.9"),
+        ("Y4_T1", "2")]

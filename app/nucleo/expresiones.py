@@ -28,6 +28,27 @@ def nombres_en(texto):
         return set()
 
 
+def puntos(texto):
+    """«x,y; x,y» -> [(x, y)], cada uno una expresión."""
+    r = []
+    for t in str(texto).split(";"):
+        if t.strip():
+            q = [x.strip() for x in t.split(",")]
+            if len(q) != 2 or not all(q):
+                raise ErrorExpresion("cada punto lleva un X y un Y, con punto decimal: «%s»" % t.strip())
+            r.append(tuple(q))
+    if not 2 <= len(r) <= 20:
+        raise ErrorExpresion("la tabla lleva de 2 a 20 puntos")
+    return r
+
+
+def nombres_param(p, texto):
+    """CON e ICON que usa un parámetro del catálogo."""
+    if p.clase == "puntos":
+        return set().union(*(nombres_en(x) for x in re.split("[,;]", str(texto)) if x.strip()))
+    return nombres_en(texto) if p.clase in ("expresion", "icon") else set()
+
+
 def real(v):
     """Número real en Fortran, sin perder cifras."""
     t = repr(float(v)).upper()
