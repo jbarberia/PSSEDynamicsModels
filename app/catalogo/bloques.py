@@ -38,6 +38,8 @@ class Bloque:
             return self.ancho, max(4, 2 * _entero(params.get("ENTRADAS"), 2))
         if self.tipo == "FORTRAN":
             return self.ancho, max(4, 2 * max(len(lista(params["ENTRADAS"])), len(lista(params["SALIDAS"]))))
+        if self.tipo == "MENSAJE":
+            return self.ancho, max(4, 2 + 2 * len(lista(params["ENTRADAS"])))
         return self.ancho, self.alto
 
     def puertos(self, params):
@@ -46,6 +48,8 @@ class Bloque:
         a, _ = self.medidas(params)
         if self.tipo == "FORTRAN":
             return a_los_lados(lista(params["ENTRADAS"]), lista(params["SALIDAS"]), a)
+        if self.tipo == "MENSAJE":
+            return a_los_lados(["ACTIVA"] + lista(params["ENTRADAS"]), [], a)
         s = Puerto("S", "S", a // 2, 0)
         if self.tipo == "SUMADOR":
             n = len(params.get("SIGNOS", ""))
@@ -94,6 +98,10 @@ def _entero(v, defecto):
 
 _DOS = [("E1", "E", -3, -1), ("E2", "E", -3, 1), ("S", "S", 3, 0)]
 
+TIMERS = {"TON": ("ACT", "INI"), "TOF": ("ACT", "INI"), "TP": ("ACT", "INI", "ANT"), "TONR": ("ACT", "INI", "ACU"), "PULSO": ("ACT", "INI")}      # sus memorias
+OPCIONALES = {("TIMER", "RESET")}          # entradas que pueden quedar sin conectar: valen cero
+SIN_AVISO = {("TIMER", "Q"), ("TIMER", "ET")}      # salidas que no hace falta usar
+
 _LISTA = [
     Bloque("ENTRADA", "Entrada de PSSE", "Señales",
            [_p("SENAL", "ETERM", "Señal que se lee", "opcion", ENTRADAS),
@@ -108,7 +116,8 @@ _LISTA = [
            [_p("MAGNITUD", "P", "Magnitud", "opcion", ("P", "Q", "S", "I", "R", "X")),
             _p("DESDE", "", "ICON con la barra donde se mide", "icon"), _p("HASTA", "", "ICON con la otra barra", "icon"),
             _p("CIRCUITO", "1", "Identificador del circuito, o un ICON", "texto")], puertos=[("S", "S", 4, 0)], alto=2),
-    Bloque("CONSTANTE", "Constante", "Señales", [_p("VALOR", "1.0", "Valor")], puertos=[("S", "S", 3, 0)], ancho=6, alto=2),
+    Bloque("CONSTANTE", "Constante", "Señales", [_p("VALOR", "1.0", "Valor"),
+           _p("TIPO", "AUTO", "Sale como", "opcion", ("AUTO", "REAL", "ENTERO"))], puertos=[("S", "S", 3, 0)], ancho=6, alto=2),
     Bloque("REFERENCIA", "Referencia propia (en VAR)", "Señales",
            [_p("DESCRIPCION", "Referencia", "Descripción de la VAR", "texto")], puertos=[("S", "S", 4, 0)], alto=2),
     Bloque("ETIQUETA", "Etiqueta de señal", "Señales",
@@ -156,9 +165,22 @@ _LISTA = [
     Bloque("SELECTOR", "Selector por ICON", "No lineales",
            [_p("ICON", "", "ICON que elige: 0 pasa E1, otro valor pasa E2", "icon")], puertos=_DOS, ancho=6),
 
+    Bloque("TIMER", "Temporizador (como en un PLC)", "Digitales",
+           [_p("TIPO", "TON", "Tipo", "opcion", tuple(TIMERS)), _p("PT", "1.0", "Tiempo PT (s)")],
+           puertos=[("SET", "E", -6, -1), ("RESET", "E", -6, 1), ("Q", "S", 6, -1), ("ET", "S", 6, 1)], ancho=12),
+
+    Bloque("A_ENTERO", "Real a entero", "Digitales",
+           [_p("MODO", "REDONDEA", "Cómo", "opcion", ("REDONDEA", "TRUNCA", "ABAJO", "ARRIBA"))], puertos=[("E1", "E", -3, 0), ("S", "S", 3, 0)], ancho=6, alto=2),
+    Bloque("A_REAL", "Entero a real", "Digitales", puertos=[("E1", "E", -3, 0), ("S", "S", 3, 0)], ancho=6, alto=2),
+    Bloque("MENSAJE", "Mensaje al registro de PSSE", "Digitales",
+           [_p("ENTRADAS", "V", "Valores que entran, separados por comas", "nombres"),
+            _p("FORMATO", "Actúa con V = {V:.3}", "Mensaje", "mensaje"),
+            _p("CUANDO", "SUBE", "Se manda", "opcion", ("SUBE", "CAMBIA", "MIENTRAS"))], ancho=12),
+
     Bloque("FORTRAN", "Fortran del usuario", "Propios",
            [_p("ENTRADAS", "U", "Entradas, separadas por comas", "nombres"), _p("SALIDAS", "Y", "Salidas", "nombres"),
             _p("MEMORIAS", "", "Memorias (cada una es una VAR)", "nombres"),
+            _p("ENTEROS", "", "De esos nombres, los que son enteros", "nombres"),
             _p("DONDE", "AUTO", "«Una vez por paso» corre en", "opcion", ("AUTO", "MODE2", "MODE3", "TENTRY")),
             _p("CALCULO", "Y = U", "Cálculo", "codigo"), _p("INICIO", "", "Inicio", "codigo"),
             _p("PASO", "", "Una vez por paso", "codigo"), _p("INVERSA", "", "Inversa", "codigo"),

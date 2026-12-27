@@ -5,7 +5,7 @@ import re
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 
-from ..catalogo import BLOQUES, CAMPOS, CLASES, Puerto, de_clase, definido, lista
+from ..catalogo import BLOQUES, CAMPOS, CLASES, TIMERS, Puerto, de_clase, definido, lista
 from .expresiones import nombres_param, renombrar
 
 FORMATO = 2
@@ -141,7 +141,7 @@ class Documento:
 
     def agregar(self, tipo, x=0, y=0, id=None, rot=0, espejo=False, **params):
         id = id or self.nombre_libre({"RETARDO": "LAG", "ADELANTO": "LDLG", "INTEGRADOR": "INT", "SUMADOR": "SUM",
-                                      "GANANCIA": "GAN", "REFERENCIA": "REF", "CONSTANTE": "CTE", "SATURACION": "SAT", "FORTRAN": "F",
+                                      "GANANCIA": "GAN", "REFERENCIA": "REF", "CONSTANTE": "CTE", "SATURACION": "SAT", "FORTRAN": "F", "TIMER": "TMR", "A_ENTERO": "ENT", "A_REAL": "REA", "MENSAJE": "MSJ",
                                       "PUERTO_E": "ENT", "PUERTO_S": "SAL"}.get(tipo, tipo.lstrip("#")))
         if id in self.componentes:
             raise ValueError("Ya existe un componente «%s»" % id)
@@ -238,8 +238,8 @@ class Documento:
         fila.nombre = nuevo
         for c in self.componentes.values():
             for p in c.bloque.parametros:
-                if viejo and p.clase in ("expresion", "puntos", "icon", "codigo"):
-                    c.params[p.nombre] = renombrar(c.params[p.nombre], viejo, nuevo)
+                if viejo and p.clase in ("expresion", "puntos", "icon", "codigo", "mensaje"):
+                    c.params[p.nombre] = renombrar(c.params[p.nombre], viejo, nuevo, p.clase == "mensaje")
 
     def ordenar_var(self):
         hay = [v for v, _, _ in self.variables()]
@@ -259,6 +259,10 @@ class Documento:
         for c in self.plano().componentes.values():
             if c.tipo in ("SCOPE", "REFERENCIA"):
                 r.append((c.id, c.params["DESCRIPCION"], c.id))
+            elif c.tipo in ("TIMER", "MENSAJE"):
+                r += [("%s.%s" % (c.id, m), "Memoria de %s" % c.id, c.id) for m in (
+                    TIMERS.get(c.params["TIPO"], ()) if c.tipo == "TIMER" else ("ANT",))]
+                r.append((c.id + ".ULTIMO", "Tiempo del último paso", c.id))
             elif c.tipo == "FORTRAN":
                 r += [("%s.%s" % (c.id, m), "Memoria de %s" % c.id, c.id) for m in lista(c.params["MEMORIAS"])]
                 if c.params["PASO"].strip():

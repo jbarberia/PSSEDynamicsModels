@@ -62,10 +62,16 @@ class Propio:
         """planilla(NOMBRE) -> (clase, texto que lo lee) o None"""
         q = c.params
         self.id, self.errores, self.avisos = c.id, [], []
-        self.tipo = {}           # entrada -> ICON o TEXTO, si le llega directo un ICON; las demás son REAL
+        self.tipo = {}           # entrada o salida -> ICON o TEXTO, si le llega directo un ICON, o ENTERO; las demás son REAL
         self.ent, self.sal, self.mem = (lista(q[n]) for n in ("ENTRADAS", "SALIDAS", "MEMORIAS"))
         self.codigo = {}
         propios = self.ent + self.sal + self.mem
+        self.enteros = lista(q.get("ENTEROS", ""))
+        for n in self.enteros:
+            if n not in propios:
+                self.errores.append("«%s» está entre los enteros y no es una entrada, salida ni memoria" % n)
+            elif n in self.tipo or n not in self.mem:
+                self.tipo[n] = "ENTERO"
         for n in propios:
             if not NOMBRE.match(n) or len(n) > 20:
                 self.errores.append("nombre no válido «%s»" % n)
@@ -121,10 +127,15 @@ class Propio:
     def llamada(self, accion, ent, sal):
         return "CALL BLQ_%s(%s)" % (self.id, ", ".join([str(accion)] + ent + sal))
 
+    def _clases(self):
+        """CON (real), ICON (entero) o TEXTO de cada nombre que usa el código."""
+        r = {n: {"ENTERO": "ICON", "ENTRA": "CON", "REAL": "CON"}.get(self.tipo.get(n), self.tipo.get(n, "CON")) for n in self.ent + self.sal}
+        r.update({n: "ICON" if n in self.enteros else "CON" for n in self.mem}, **{n: c for n, c, _ in self.datos})
+        return r
+
     def llamadas(self):
         """Problemas de tipo en las llamadas a PSSE: un ICON entero como identificador, una señal como número de barra."""
-        tipo = {n: self.tipo.get(n, "CON") for n in self.ent}
-        tipo.update({n: "CON" for n in self.sal + self.mem + ["TIEMPO", "DT"]}, **{n: c for n, c, _ in self.datos})
+        tipo = dict(self._clases(), TIEMPO="CON", DT="CON")
         r = []
         for p, _ in PARTES:
             for x in self.codigo[p].splitlines():
@@ -136,7 +147,7 @@ class Propio:
                     a = [q.strip().upper() for q in re.findall(r"(?:'[^']*'|\"[^\"]*\"|[^,'\"])+", a)]
                     for q in a[:n]:
                         if tipo.get(q, "ICON") != "ICON" or q[:1] in "'\"" or re.match(r"\d*\.\d*\Z", q):
-                            r.append("en %s, %s es un número de barra y tiene que ser entero: ponerlo en un ICON" % (f, q))
+                            r.append("en %s, %s es un número de barra y tiene que ser entero: ponerlo en un ICON o pasarlo por «Real a entero»" % (f, q))
                     for q in a[n:n + 1]:
                         if tipo.get(q, "TEXTO") != "TEXTO" or re.match(r"[\d.]+\Z", q):
                             r.append("en %s, %s es un identificador y tiene que ser texto: escribir el valor del ICON entre comillas, por ejemplo '1'" % (f, q))
@@ -144,8 +155,7 @@ class Propio:
 
     def _logicas(self, texto):
         """IF (X) con X numérico, que Fortran no admite, pasa a IF (X /= 0)."""
-        numeros = {n: self.tipo.get(n, "CON") for n in self.ent}
-        numeros.update({n: "CON" for n in self.sal + self.mem}, **{n: c for n, c, _ in self.datos})
+        numeros = self._clases()
 
         def cambia(m):
             c = numeros.get(m.group(3).upper(), "TEXTO") if m.group(3) else "TEXTO"
@@ -156,9 +166,10 @@ class Propio:
         """d: dialecto; lugar[memoria] -> texto del índice de su VAR; quien: número e identificador del equipo"""
         s = ["SUBROUTINE BLQ_%s(%s)" % (self.id, ", ".join(["ACCION"] + self.ent + self.sal)), "   IMPLICIT NONE",
              "   INTEGER, INTENT(IN) :: ACCION"]
-        s += ["   %s :: %s" % ({"ICON": "INTEGER, INTENT(IN)", "TEXTO": "CHARACTER(LEN=*), INTENT(IN)"}.get(self.tipo.get(n), "REAL, INTENT(INOUT)"), n)
+        s += ["   %s :: %s" % ({"ICON": "INTEGER, INTENT(IN)", "TEXTO": "CHARACTER(LEN=*), INTENT(IN)", "ENTRA": "REAL, INTENT(IN)",
+                               "ENTERO": "INTEGER, INTENT(INOUT)"}.get(self.tipo.get(n), "REAL, INTENT(INOUT)"), n)
               for n in self.ent + self.sal]
-        s += ["   REAL :: %s" % n for n in self.mem]
+        s += ["   %s :: %s" % ("INTEGER" if n in self.enteros else "REAL", n) for n in self.mem]
         s += ["   %s :: %s" % ({"ICON": "INTEGER", "TEXTO": "CHARACTER(LEN=%d)" % LARGO_TEXTO}.get(c, "REAL"), n) for n, c, _ in self.datos]
         if any("IERR" in self.usa[p] for p, _ in PARTES) and "IERR" not in self.ent + self.sal + self.mem + [n for n, _, _ in self.datos]:
             s.append("   INTEGER :: IERR")
@@ -166,7 +177,7 @@ class Propio:
               "   TIEMPO = " + d.escalar("TIME"), "   DT = " + d.escalar("DELT"), "   BARRA = " + quien[0],
               "   MAQUINA = " + quien[1]]
         s += ["   %s = %s" % (n, t) for n, _, t in self.datos]
-        s += ["   %s = %s" % (n, d.lee("VAR", lugar[n])) for n in self.mem]
+        s += ["   %s = %s" % (n, ("NINT(%s)" if n in self.enteros else "%s") % d.lee("VAR", lugar[n])) for n in self.mem]
         s.append("   SELECT CASE (ACCION)")
         for p, k in PARTES:
             if p in self.tiene:
@@ -175,7 +186,7 @@ class Propio:
         s.append("   END SELECT")
         if self.mem:
             s.append("   IF (ACCION == 1 .OR. ACCION == 3) THEN")
-            s += ["      " + d.pone("VAR", lugar[n], n) for n in self.mem]
+            s += ["      " + d.pone("VAR", lugar[n], "REAL(%s)" % n if n in self.enteros else n) for n in self.mem]
             s.append("   END IF")
         return s + ["END SUBROUTINE BLQ_%s" % self.id, ""]
 
@@ -200,9 +211,22 @@ def rutinas(d, solo, icon, modelo, quien):
 """ % (solo, t)
     r = """
    SUBROUTINE AVISA(TEXTO)
+      ! un texto largo sigue en otros renglones: el de PSSE tiene 132 caracteres
       CHARACTER(LEN=*), INTENT(IN) :: TEXTO
-      WRITE(DBUF01, '(A,I7,1X,A,A,F9.4,2A)') ' %s en ', %s, TRIM(%s), ' t =', %s, ': ', TEXTO
-      CALL REPORTS(%s, DBUF01, 1)
+      INTEGER :: DESDE, HASTA
+      DESDE = 1
+      DO
+         HASTA = MIN(DESDE + 69, LEN_TRIM(TEXTO))
+         IF (HASTA < LEN_TRIM(TEXTO) .AND. INDEX(TEXTO(DESDE:HASTA), ' ') > 1) HASTA = DESDE - 1 + INDEX(TEXTO(DESDE:HASTA), ' ', .TRUE.)
+         IF (DESDE == 1) THEN
+            WRITE(DBUF01, '(A,I7,1X,A,A,F9.4,2A)') ' %s en ', %s, TRIM(%s), ' t =', %s, ': ', TEXTO(DESDE:HASTA)
+         ELSE
+            WRITE(DBUF01, '(2A)') '      ', TEXTO(DESDE:HASTA)
+         END IF
+         CALL REPORTS(%s, DBUF01, 1)
+         DESDE = HASTA + 1
+         IF (DESDE > LEN_TRIM(TEXTO)) EXIT
+      END DO
    END SUBROUTINE AVISA
 """ % (modelo, quien[0], quien[1], d.escalar("TIME"), d.escalar("IPRT"))
     maq = """

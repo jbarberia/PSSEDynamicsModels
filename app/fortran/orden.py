@@ -44,3 +44,8 @@ def _camino(inicio, previos, listos):
                 visto.add(p)
                 pila.append((p, c + [p]))
     return None
+
+
+def lazo(id, previos):
+    """True si la señal que sale de `id` vuelve a entrarle."""
+    return _camino(id, previos, set()) is not None

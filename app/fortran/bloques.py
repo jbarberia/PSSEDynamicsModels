@@ -61,6 +61,10 @@ def directo(c, p, e):
         return "%s * %s" % (F(p["K"]), e[0])
     if t == "SUMADOR":
         return _suma(zip(signos(c), e))
+    if t == "A_ENTERO":
+        return "%s(%s)" % ({"REDONDEA": "NINT", "TRUNCA": "INT", "ABAJO": "FLOOR", "ARRIBA": "CEILING"}[c.params["MODO"]], e[0])
+    if t == "A_REAL":
+        return e[0]
     if t == "PRODUCTO":
         return "%s * %s" % (e[0], e[1])
     if t == "COCIENTE":
@@ -91,6 +95,10 @@ def inverso(c, p, e, n, sal):
             return _suma([("+", sal)] + [("-" if x == "+" else "+", v) for i, (x, v) in enumerate(zip(s, e)) if i != n])
         otros = [(x, v) for i, (x, v) in enumerate(zip(s, e)) if i != n]
         return _suma(sorted(otros + [("-", sal)], key=lambda q: q[0] != "+"))
+    if t == "A_ENTERO":
+        return "REAL(%s)" % sal
+    if t == "A_REAL":
+        return sal
     if t == "PRODUCTO":
         return "%s / %s" % (sal, e[1 - n])
     if t == "COCIENTE":

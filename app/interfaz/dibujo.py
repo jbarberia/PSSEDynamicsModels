@@ -4,11 +4,13 @@ from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen, QPolyg
 
 from ..nucleo.documento import girar
 from ..nucleo.expresiones import ErrorExpresion, constante, puntos
+from ..nucleo.tipos import tipos
 
 G = 10
 TINTA, CABLE, TENUE = QColor("#16325c"), QColor("#1b1b1b"), QColor("#5d6b7e")
 RELLENO, SELECCION, MAL = QColor("#ffffff"), QColor("#e07b00"), QColor("#c62828")
-COLOR = {"Señales": QColor("#eaf3ec"), "Aritmética": QColor("#ffffff"), "Dinámicos": QColor("#eef3fb"),
+TIPO = {"ENTERO": QColor("#1b7f3b"), "TEXTO": QColor("#9a4b00")}      # cables que no llevan un real
+COLOR = {"Digitales": QColor("#eaf6fb"), "Señales": QColor("#eaf3ec"), "Aritmética": QColor("#ffffff"), "Dinámicos": QColor("#eef3fb"),
          "No lineales": QColor("#fbf4e6"),
          "Propios": QColor("#f4eefb"), "Mis bloques": QColor("#e6f3f5")}
 
@@ -140,7 +142,7 @@ def componente(p, c, elegido=False, mal=False):
     elif t in ("PUERTO_E", "PUERTO_S"):
         _texto(p, r.adjusted(2, 0, -6, 0), c.id, 12)
         nombre = ""
-    elif t == "FORTRAN" or c.definido:
+    elif t in ("FORTRAN", "TIMER", "MENSAJE") or c.definido:
         for u in c.puertos():
             o = QPointF(u.x * G, u.y * G)
             if abs(o.x() - m.x()) > r.width() / 2 - 1:
@@ -149,8 +151,15 @@ def componente(p, c, elegido=False, mal=False):
                        (Qt.AlignLeft if izq else Qt.AlignRight) | Qt.AlignVCenter, minimo=6)
         if t == "FORTRAN":
             _texto(p, r.adjusted(30, 0, -30, 0), "F90", 13)
+        elif t == "MENSAJE":
+            _texto(p, r.adjusted(34, 0, -4, 0), "MENSAJE", 11)
+        elif t == "TIMER":
+            _texto(p, r.adjusted(28, 2, -28, -r.height() / 2), "S/R" if q["TIPO"] == "PULSO" else q["TIPO"], 12)
+            _texto(p, r.adjusted(28, r.height() / 2, -28, -2), q["PT"] + (" s" if q["PT"][:1].isdigit() else ""), 10, TENUE, minimo=6)
         else:
             _texto(p, QRectF(r.left() + 4, r.bottom() + 2, r.width() - 8, 13), t[1:], 10)
+    elif t in ("A_ENTERO", "A_REAL"):
+        _texto(p, r.adjusted(2, 0, -2, 0), "entero" if t == "A_ENTERO" else "real", 12)
     elif t == "REFERENCIA":
         _texto(p, r.adjusted(2, 0, -4, 0), "REF", 12)
     elif t == "ETIQUETA":
@@ -265,8 +274,8 @@ def flecha(p, u, c, color):
                              QPointF(x - 6 * dx + 3 * dy, y - 6 * dy + 3 * dx)]))
 
 
-def cable(p, puntos, elegido=False, provisorio=False):
-    p.setPen(QPen(SELECCION if elegido or provisorio else CABLE, 2.2 if elegido else 1.4,
+def cable(p, puntos, elegido=False, provisorio=False, color=CABLE):
+    p.setPen(QPen(SELECCION if elegido or provisorio else color, 2.2 if elegido else 1.4,
                   Qt.DashLine if provisorio else Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     p.setBrush(Qt.NoBrush)
     p.drawPolyline(QPolygonF([QPointF(x * G, y * G) for x, y in puntos]))
@@ -287,8 +296,10 @@ def diagrama(p, doc, redes, elegidos=(), con_error=()):
             p.setBrush(QColor(238, 243, 251, 90))
             p.drawRoundedRect(r, 6, 6)
             _texto(p, QRectF(r.left() + 8, r.top() + 2, max(r.width() - 16, 20), 14), n, 11, TENUE, Qt.AlignLeft | Qt.AlignVCenter)
+    lleva = tipos(doc, redes)
+    color = lambda r: TIPO.get(lleva.get(r), CABLE)
     for i, c in doc.cables.items():
-        cable(p, c.puntos, i in elegidos)
+        cable(p, c.puntos, i in elegidos, color=color(redes.red_cable[i]))
     for xy in redes.nodos:
         nodo(p, xy)
     for i, c in doc.componentes.items():
@@ -297,7 +308,7 @@ def diagrama(p, doc, redes, elegidos=(), con_error=()):
             r = redes.red_de[(i, u.nombre)]
             hay = bool(redes.emisores[r]) if u.sentido == "E" else bool(redes.receptores[r])
             if hay:
-                flecha(p, u, c, CABLE)
+                flecha(p, u, c, color(r))
             puerto(p, u, hay or u.sentido == "N")
         if c.tipo == "FORTRAN" and c.params["PASO"].strip():
             donde = c.params["DONDE"]

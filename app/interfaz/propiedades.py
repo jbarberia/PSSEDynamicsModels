@@ -22,6 +22,12 @@ PROPIOS = {                                # textos que dependen del bloque
                 "DESPEJA": "Se despeja del diagrama y se escribe en PSSE"},
     "SALIDA": {"AUTO": "Lo que corresponde a la señal", "PSSE": "Se parte del valor de PSSE y se despeja hacia atrás",
                "DIAGRAMA": "Sale del diagrama"},
+    "TIMER": {"TON": "TON: Q se pone cuando SET lleva PT segundos seguidos", "TOF": "TOF: Q sigue a SET y se apaga PT segundos después",
+              "TP": "TP: al subir SET, Q da un pulso de PT segundos", "TONR": "TONR: suma el tiempo con SET puesto; se borra con RESET",
+              "PULSO": "SET/RESET: un pulso en SET arranca la cuenta, y sólo RESET la para"},
+    "CONSTANTE": {"AUTO": "Lo que es: un ICON, entero o texto; lo demás, real", "REAL": "Real", "ENTERO": "Entero"},
+    "A_ENTERO": {"REDONDEA": "Redondea al más cercano", "TRUNCA": "Saca los decimales", "ABAJO": "Al entero de abajo", "ARRIBA": "Al entero de arriba"},
+    "MENSAJE": {"SUBE": "Una vez, cuando ACTIVA pasa a 1", "CAMBIA": "Cada vez que ACTIVA cambia", "MIENTRAS": "En todos los pasos con ACTIVA en 1"},
     "BARRA": {"TENSION": "Tensión (pu)", "FRECUENCIA": "Desvío de frecuencia (pu)", "ANGULO": "Ángulo (grados)"},
     "RAMA": {"P": "Potencia activa (MW)", "Q": "Potencia reactiva (Mvar)", "S": "Potencia aparente (MVA)", "I": "Corriente (pu)",
              "R": "Resistencia aparente (pu)", "X": "Reactancia aparente (pu)"}}

@@ -2,6 +2,8 @@
 Dos cables que sólo se cruzan no se conectan."""
 from collections import OrderedDict, namedtuple
 
+from ..catalogo.bloques import OPCIONALES, SIN_AVISO
+
 Mensaje = namedtuple("Mensaje", "nivel texto id")      # nivel: 'error' | 'aviso'
 
 
@@ -23,6 +25,7 @@ class Redes:
 
     def __init__(self, doc):
         self.ids = firma(doc)
+        self._tipo = {c.id: c.tipo for c in doc.componentes.values()}
         self._padre = {}
         puertos = [((c.id, p.nombre), p) for c in doc.componentes.values() for p in c.puertos()]
         nodos = {k: (p.x, p.y) for k, p in puertos}
@@ -101,10 +104,13 @@ class Redes:
                 m.append(Mensaje("error", "Salidas unidas entre sí: %s" % ", ".join(k[0] for k in e), e[0][0]))
             if not e:
                 for id, p in self.receptores[r]:
+                    if (self._tipo[id], p) in OPCIONALES and len(self.receptores[r]) == 1 and r not in self.red_cable.values():
+                        continue
                     m.append(Mensaje("error", "%s: la entrada %s no recibe ninguna señal" % (id, p), id))
         for r, e in self.emisores.items():
             if not self.receptores[r]:
-                m += [Mensaje("aviso", "%s: la salida%s no se usa" % (id, "" if p == "S" else " " + p), id) for id, p in e]
+                m += [Mensaje("aviso", "%s: la salida%s no se usa" % (id, "" if p == "S" else " " + p), id) for id, p in e
+                      if (self._tipo[id], p) not in SIN_AVISO]
         for i, xy in self.sueltas:
             m.append(Mensaje("aviso", "Cable con una punta sin conectar", i))
         return m

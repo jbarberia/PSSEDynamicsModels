@@ -99,7 +99,7 @@ def test_entero_que_va_a_los_dos_lados():
     d.agregar("SCOPE", d.componentes["K_IB"].x + 3, d.componentes["K_IB"].y, "VE")
     d.ordenar_var()
     r = generar(d, 36)
-    assert not r.mensajes and "V_K_IB = REAL(GET_ICON(M))" in r.codigo and "CALL BLQ_MIDE(2, GET_ICON(M)," in r.codigo
+    assert not r.mensajes and "V_K_IB = GET_ICON(M)" in r.codigo and "SET_VAR(REAL(V_K_IB)" in r.codigo and "CALL BLQ_MIDE(2, GET_ICON(M)," in r.codigo
 
 
 def test_texto_escrito_en_la_constante():

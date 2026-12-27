@@ -1,0 +1,477 @@
+{
+ "formato": 2,
+ "nombre": "SOBRECAR",
+ "clase": "OTR3",
+ "descripcion": "Sobrecarga de un transformador: temporiza, dispara una maquina y avisa",
+ "psse": 36,
+ "lugar": {
+  "BARRA": "1",
+  "BARRA2": "2",
+  "BARRA3": "3",
+  "ID": "1",
+  "NOMBRE": "EQUIPO",
+  "RS": "1",
+  "TIPO": "1",
+  "PUNTO": "1",
+  "INSTANCIA": "1",
+  "BARRA_LP": "1",
+  "ID_LP": "2"
+ },
+ "componentes": [
+  {
+   "id": "MIDE",
+   "tipo": "FORTRAN",
+   "x": 0,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "ENTRADAS": "IB, JB, KB, CK",
+    "SALIDAS": "I",
+    "MEMORIAS": "",
+    "ENTEROS": "",
+    "DONDE": "AUTO",
+    "CALCULO": "CALL WNDDAT(IB, JB, KB, CK, \"AMPS\", I, IERR)",
+    "INICIO": "",
+    "PASO": "",
+    "INVERSA": "",
+    "SUBPROGRAMAS": ""
+   }
+  },
+  {
+   "id": "KIBUS",
+   "tipo": "CONSTANTE",
+   "x": -14,
+   "y": -6,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "VALOR": "IBUS",
+    "TIPO": "AUTO"
+   }
+  },
+  {
+   "id": "KJBUS",
+   "tipo": "CONSTANTE",
+   "x": -14,
+   "y": -2,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "VALOR": "JBUS",
+    "TIPO": "AUTO"
+   }
+  },
+  {
+   "id": "KKBUS",
+   "tipo": "CONSTANTE",
+   "x": -14,
+   "y": 2,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "VALOR": "KBUS",
+    "TIPO": "AUTO"
+   }
+  },
+  {
+   "id": "KCKT",
+   "tipo": "CONSTANTE",
+   "x": -14,
+   "y": 6,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "VALOR": "CKT",
+    "TIPO": "AUTO"
+   }
+  },
+  {
+   "id": "SUPERA",
+   "tipo": "FORTRAN",
+   "x": 20,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "ENTRADAS": "I",
+    "SALIDAS": "Y",
+    "MEMORIAS": "",
+    "ENTEROS": "",
+    "DONDE": "AUTO",
+    "CALCULO": "Y = MERGE(1.0, 0.0, I > IMAX)",
+    "INICIO": "",
+    "PASO": "",
+    "INVERSA": "",
+    "SUBPROGRAMAS": ""
+   }
+  },
+  {
+   "id": "TMR1",
+   "tipo": "TIMER",
+   "x": 40,
+   "y": 1,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "TIPO": "TON",
+    "PT": "PT"
+   }
+  },
+  {
+   "id": "DISPARO",
+   "tipo": "FORTRAN",
+   "x": 78,
+   "y": -4,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "ENTRADAS": "Q, NB, ID",
+    "SALIDAS": "",
+    "MEMORIAS": "",
+    "ENTEROS": "",
+    "DONDE": "AUTO",
+    "CALCULO": "",
+    "INICIO": "",
+    "PASO": "IF (Q) CALL DISPARA_MAQUINA(NB, ID)",
+    "INVERSA": "",
+    "SUBPROGRAMAS": ""
+   }
+  },
+  {
+   "id": "AVISO",
+   "tipo": "MENSAJE",
+   "x": 78,
+   "y": 8,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "ENTRADAS": "I",
+    "FORMATO": "Disparo de la maquina {MID} en {MBUS}: {I:.1} A, limite {IMAX}",
+    "CUANDO": "SUBE"
+   }
+  },
+  {
+   "id": "KMBUS",
+   "tipo": "CONSTANTE",
+   "x": 64,
+   "y": -3,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "VALOR": "MBUS",
+    "TIPO": "AUTO"
+   }
+  },
+  {
+   "id": "KMID",
+   "tipo": "CONSTANTE",
+   "x": 64,
+   "y": 1,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "VALOR": "MID",
+    "TIPO": "AUTO"
+   }
+  },
+  {
+   "id": "TIEMPO1",
+   "tipo": "SCOPE",
+   "x": 50,
+   "y": 8,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "DESCRIPCION": "Tiempo contado"
+   }
+  }
+ ],
+ "cables": [
+  {
+   "id": "C1",
+   "puntos": [
+    [
+     -11,
+     -6
+    ],
+    [
+     -8,
+     -6
+    ],
+    [
+     -8,
+     -3
+    ],
+    [
+     -6,
+     -3
+    ]
+   ]
+  },
+  {
+   "id": "C2",
+   "puntos": [
+    [
+     -11,
+     -2
+    ],
+    [
+     -8,
+     -2
+    ],
+    [
+     -8,
+     -1
+    ],
+    [
+     -6,
+     -1
+    ]
+   ]
+  },
+  {
+   "id": "C3",
+   "puntos": [
+    [
+     -11,
+     2
+    ],
+    [
+     -8,
+     2
+    ],
+    [
+     -8,
+     1
+    ],
+    [
+     -6,
+     1
+    ]
+   ]
+  },
+  {
+   "id": "C4",
+   "puntos": [
+    [
+     -11,
+     6
+    ],
+    [
+     -8,
+     6
+    ],
+    [
+     -8,
+     3
+    ],
+    [
+     -6,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "C5",
+   "puntos": [
+    [
+     6,
+     0
+    ],
+    [
+     14,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C6",
+   "puntos": [
+    [
+     26,
+     0
+    ],
+    [
+     34,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C7",
+   "puntos": [
+    [
+     46,
+     0
+    ],
+    [
+     56,
+     0
+    ],
+    [
+     56,
+     -6
+    ],
+    [
+     72,
+     -6
+    ]
+   ]
+  },
+  {
+   "id": "C8",
+   "puntos": [
+    [
+     56,
+     0
+    ],
+    [
+     56,
+     7
+    ],
+    [
+     72,
+     7
+    ]
+   ]
+  },
+  {
+   "id": "C9",
+   "puntos": [
+    [
+     10,
+     0
+    ],
+    [
+     10,
+     9
+    ],
+    [
+     72,
+     9
+    ]
+   ]
+  },
+  {
+   "id": "C10",
+   "puntos": [
+    [
+     67,
+     -3
+    ],
+    [
+     70,
+     -3
+    ],
+    [
+     70,
+     -4
+    ],
+    [
+     72,
+     -4
+    ]
+   ]
+  },
+  {
+   "id": "C11",
+   "puntos": [
+    [
+     67,
+     1
+    ],
+    [
+     70,
+     1
+    ],
+    [
+     70,
+     -2
+    ],
+    [
+     72,
+     -2
+    ]
+   ]
+  },
+  {
+   "id": "C12",
+   "puntos": [
+    [
+     46,
+     2
+    ],
+    [
+     47,
+     2
+    ],
+    [
+     47,
+     8
+    ],
+    [
+     50,
+     8
+    ]
+   ]
+  }
+ ],
+ "con": [
+  {
+   "nombre": "IMAX",
+   "valor": "720",
+   "unidad": "A",
+   "descripcion": "Umbral"
+  },
+  {
+   "nombre": "PT",
+   "valor": "0.5",
+   "unidad": "s",
+   "descripcion": "Temporizado"
+  }
+ ],
+ "icon": [
+  {
+   "nombre": "IBUS",
+   "valor": "1",
+   "descripcion": "Barra del arrollamiento"
+  },
+  {
+   "nombre": "JBUS",
+   "valor": "2",
+   "descripcion": "Otra barra"
+  },
+  {
+   "nombre": "KBUS",
+   "valor": "3",
+   "descripcion": "Tercera barra"
+  },
+  {
+   "nombre": "CKT",
+   "valor": "'1'",
+   "descripcion": "Circuito"
+  },
+  {
+   "nombre": "MBUS",
+   "valor": "2000",
+   "descripcion": "Barra de la maquina"
+  },
+  {
+   "nombre": "MID",
+   "valor": "'5'",
+   "descripcion": "Maquina"
+  }
+ ],
+ "grupos": {},
+ "orden_var": [
+  "TMR1.ACT",
+  "TMR1.INI",
+  "TMR1.ULTIMO",
+  "DISPARO.ULTIMO",
+  "AVISO.ANT",
+  "AVISO.ULTIMO",
+  "TIEMPO1"
+ ],
+ "bloques": {}
+}

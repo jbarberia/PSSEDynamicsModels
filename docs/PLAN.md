@@ -113,6 +113,9 @@ Línea de retardo.
 - `GENTRP` va con el número de barra, aunque la ayuda de PSSE 36 diga índice: medido en las dos versiones con las barras 4021, 300 y 70 (`propios.py`).
 - ICON de texto: se guarda entre comillas y se lee con `CHRICN`, de 12 caracteres en 34 y 36. PSSE los lee, los vuelve a escribir y los relee igual (`textos.py`).
   Un modelo 503 (otro de transformador de tres arrollamientos) corre bien, pero en la prueba DYDA y DOCU no lo listaron en ninguna de las dos versiones.
+- Temporizador: `fortran/timer.py` lo arma como un bloque de Fortran con memorias. Medido en 34 y 36 (`digitales.py`): 0 pasos distintos de la cuenta aparte.
+- Tipo de cada cable: `nucleo/tipos.py`, el mismo para el dibujo y el generador. La versión de ensayo no lista las señales enteras: no se perturban.
+- Mensajes: `fortran/mensaje.py` arma el texto por partes, según el tipo de cada valor.
 - Versión de ensayo: `generar(doc, version, prueba)` agrega ICON, CON y VAR al final; no cambia el código que se exporta.
 
 ## Todas las clases del curso (2026-12-27, hecho)

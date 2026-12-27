@@ -21,6 +21,7 @@ def _arbol(texto):
         raise ErrorExpresion("no se entiende «%s»" % texto)
 
 
+CAMPO = r"\{\s*([A-Za-z]\w*)\s*(?::\s*\.?(\d)f?\s*)?\}"        # {NOMBRE} o {NOMBRE:.2} en un mensaje
 LARGO_TEXTO = 12              # el de CHRICN en PSSE 34 y 36
 
 
@@ -65,6 +66,8 @@ def nombres_param(p, texto):
     """CON e ICON que usa un parámetro del catálogo."""
     if p.clase == "puntos":
         return set().union(*(nombres_en(x) for x in re.split("[,;]", str(texto)) if x.strip()))
+    if p.clase == "mensaje":
+        return {m.group(1).upper() for m in re.finditer(CAMPO, str(texto))}
     if p.clase == "codigo":
         return identificadores(texto)
     return nombres_en(texto) if p.clase in ("expresion", "icon") else set()
@@ -145,5 +148,7 @@ def sustituir(texto, mapa):
     return re.sub(r"(?<![\w.])[A-Za-z]\w*", cambia, str(texto))
 
 
-def renombrar(texto, viejo, nuevo):
+def renombrar(texto, viejo, nuevo, mensaje=False):
+    if mensaje:                    # en un mensaje sólo cambia lo que está entre llaves
+        return re.sub(r"(\{\s*)%s(?=\s*[:}])" % re.escape(viejo), lambda m: m.group(1) + nuevo, str(texto), flags=re.I)
     return re.sub(r"(?<![\w.])%s(?!\w)" % re.escape(viejo), nuevo, str(texto), flags=re.I)

@@ -64,6 +64,47 @@ Lo que conviene saber (medido en las dos versiones):
 - **Generador eólico propio (101):** funciona con un control eléctrico propio, no con REECA1. Un control propio con REGCA1 sí funciona.
 - **Señales entre modelos eólicos:** PSSE 36 no las pone en cero; si ningún modelo escribe, por ejemplo, la velocidad de la turbina, el que la lee recibe cualquier valor.
 
+## Temporizadores
+
+El bloque **Temporizador** (Master > Digitales) funciona como los de un PLC. Una entrada está activa si vale más de 0,5; Q vale 0 o 1 y ET es el tiempo contado, en segundos.
+RESET manda sobre SET y puede quedar sin conectar. PT puede ser un número, un CON o una cuenta.
+
+| Tipo | Q |
+|---|---|
+| TON | Se pone cuando SET lleva PT segundos seguidos; se va con SET |
+| TOF | Sigue a SET y se apaga PT segundos después de que cae |
+| TP | Al subir SET da un pulso de PT segundos, aunque SET caiga antes |
+| TONR | Suma el tiempo con SET puesto, aunque se interrumpa; queda puesta hasta el RESET |
+| SET/RESET | Un pulso en SET arranca la cuenta; al llegar a PT, Q queda puesta hasta el RESET |
+
+Si SET cae o llega el RESET justo cuando se cumple el tiempo, TON no actúa. Q se puede llevar a su propio RESET: da un pulso de un paso y vuelve a empezar.
+`ejemplos/SOBRECAR.json` es una protección de transformador: mide la corriente, temporiza, dispara una máquina y avisa.
+
+![Sobrecarga](docs/img/digital.png)
+
+## Enteros, reales y textos en los cables
+
+Un cable lleva un real, un entero (verde) o un texto (marrón), según lo que lo alimenta:
+
+- Una **Constante** con un ICON da lo que es el ICON; lo demás es real. En "Sale como" se puede pedir entero o real.
+- **Real a entero** (redondea, trunca, o va al de abajo o al de arriba) y **Entero a real** convierten.
+- Un bloque de Fortran recibe cada entrada con su tipo. En "los que son enteros" se anotan las entradas, salidas y memorias enteras.
+
+Los bloques de cálculo trabajan con reales: un entero que les llega se pasa solo a real. Al revés no: donde hace falta un entero y llega un real, el editor avisa y
+pide el bloque que convierte. Un texto sólo entra a un bloque de Fortran o de mensaje.
+
+## Mensajes
+
+El bloque **Mensaje** escribe en el registro de PSSE cuando ACTIVA pasa de 0,5: una vez, en cada cambio o en todos los pasos. Lleva las entradas que se quieran, y en el texto
+los valores van entre llaves:
+
+```
+Disparo por {I:.1} A en la barra {NBAR}, circuito {CKT}, a los {TIEMPO:.3} s
+```
+
+`{I:.1}` es con un decimal y `{I}` con los que hagan falta. Se pueden nombrar las entradas, los CON e ICON, y `TIEMPO`, `DT`, `BARRA` y `MAQUINA`. PSSE agrega adelante el modelo, el
+equipo y el tiempo. En un bloque de Fortran se logra lo mismo con `CALL AVISA('I = ' // TXT_REAL(I, 1) // ' en ' // TXT_ENTERO(NBAR))`.
+
 ## Fortran del usuario
 
 El bloque tiene las entradas, salidas y memorias (cada una es una VAR) que se le pongan, y estas partes, todas opcionales:
@@ -136,6 +177,7 @@ py -3.14 -m pytest -q pruebas -m "not psse"   todo lo que no necesita PSSE (30 s
 py -3.14 -m pytest -q pruebas -m psse         las pruebas del panel con PSSE de verdad (2 min)
 py -3.14 pruebas/psse/validar.py       contra SEXS, TGOV1 e IEEET1 (con y sin saturación), en 34 y 36
 py -3.14 pruebas/psse/propios.py       maniobras del Fortran del usuario contra las externas, y versión de ensayo
+py -3.14 pruebas/psse/digitales.py     temporizadores, conversiones y mensajes paso a paso contra una cuenta aparte
 py -3.14 pruebas/psse/textos.py        ICON de texto: PSSE los lee, los guarda y los relee sin cambios, en 34 y 36
 py -3.14 pruebas/psse/funciones.py     funciones de transferencia contra cuentas propias (después de validar.py)
 py -3.14 pruebas/psse/clases.py 34     las 51 clases en régimen y con una falla; después con 36, y con `comparar` para enfrentarlas. --solo: versión de ensayo

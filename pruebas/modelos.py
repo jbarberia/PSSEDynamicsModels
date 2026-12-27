@@ -94,7 +94,7 @@ def uno_de_cada(nombre="TODOS"):
     d.agregar("ETIQUETA", 26, 0, "ETW2", NOMBRE="W")
     ant, x = "WO", 44
     for tipo, b in BLOQUES.items():
-        if b.familia in ("Señales", "Propios") or tipo in ("INTEGRADOR", "WASHOUT", "PI", "PID"):
+        if b.familia in ("Señales", "Propios", "Digitales") or tipo in ("INTEGRADOR", "WASHOUT", "PI", "PID"):
             continue
         for lim in (("NO", "SI") if b.limitable else (None,)):
             kw = {"LIMITES": lim} if lim else {}
@@ -315,5 +315,78 @@ def con_mediciones(nombre="MIMED"):
     unir(d, "G1", "S", "SUMA", "E1")
     unir(d, "WO", "S", "SUMA", "E2", (28, 20))
     unir(d, "SUMA", "S", "SALE", "E1")
+    d.ordenar_var()
+    return d
+
+
+ONDA = """SET = 0.0
+RESET = 0.0
+%s"""
+
+
+def timers(nombre="TIMERS", clase="OBAR", set_=(), reset=(), pt="PT"):
+    """Los cinco temporizadores con las mismas señales, armadas con ventanas de tiempo (desde, hasta), y uno que se borra solo con su Q."""
+    from app.catalogo import TIMERS
+    d = Documento(nombre, clase)
+    d.con = [FilaCon("PT", "0.3", "s", "Tiempo")]
+    d.agregar("FORTRAN", 0, 0, "ONDA", ENTRADAS="", SALIDAS="SET, RESET", CALCULO=ONDA % "\n".join(
+        "IF (TIEMPO > %.4f .AND. TIEMPO < %.4f) %s = 1.0" % (a - 0.002, b - 0.002, n) for n, q in (("SET", set_), ("RESET", reset)) for a, b in q))
+    for n, dy in (("SET", 0), ("RESET", 0)):
+        p = next(x for x in d.componentes["ONDA"].puertos() if x.nombre == n)
+        d.agregar("ETIQUETA", p.x, p.y, "E_" + n, NOMBRE=n)
+        d.agregar("SCOPE", p.x, p.y, "V_" + n)
+    for i, t in enumerate(list(TIMERS) + ["SOLO"]):
+        y = 10 * (i + 1)
+        c = d.agregar("TIMER", 0, y, t, TIPO="TON" if t == "SOLO" else t, PT=pt)
+        for p in c.puertos():
+            if p.sentido == "S":
+                d.agregar("SCOPE", p.x, p.y, "%s_%s" % (p.nombre, t))
+                if t == "SOLO" and p.nombre == "Q":
+                    d.agregar("ETIQUETA", p.x, p.y, "E_Q", NOMBRE="VUELVE")
+            else:
+                d.agregar("ETIQUETA", p.x, p.y, "E_%s_%s" % (p.nombre, t), NOMBRE="VUELVE" if (t, p.nombre) == ("SOLO", "RESET") else p.nombre)
+    d.ordenar_var()
+    return d
+
+
+def digital(nombre="DIGITAL", clase="OBAR"):
+    """Enteros, reales y textos por los cables, las conversiones y los mensajes."""
+    d = Documento(nombre, clase)
+    d.con = [FilaCon("IMAX", "720.5", "A", "Umbral")]
+    d.icon = [FilaIcon("NBAR", "4021", "Barra"), FilaIcon("CK", "'A1'", "Circuito")]
+
+    def une(red, **de):
+        """Etiqueta con ese nombre en cada bloque=puerto."""
+        for b, p in de.items():
+            q = next(x for x in d.componentes[b].puertos() if x.nombre == p)
+            d.agregar("ETIQUETA", q.x, q.y, "E_%s_%s" % (b, p), NOMBRE=red)
+    a = d.agregar
+    a("FORTRAN", 0, 0, "ONDA", ENTRADAS="", SALIDAS="X, ACT", CALCULO="X = 10.0*TIEMPO - 7.3\nACT = MERGE(1.0, 0.0, TIEMPO > 0.4975 .AND. TIEMPO < 1.4975)")
+    for i, m in enumerate(("REDONDEA", "TRUNCA", "ABAJO", "ARRIBA")):
+        a("A_ENTERO", 20, 6 * i, "N_" + m, MODO=m)
+        a("SCOPE", 23, 6 * i, "V_" + m)
+    a("A_REAL", 40, 0, "VUELVE")
+    a("SCOPE", 43, 0, "V_REAL")
+    a("CONSTANTE", 0, 40, "BAR", VALOR="NBAR")
+    a("CONSTANTE", 0, 44, "TRES", VALOR="3", TIPO="ENTERO")
+    a("CONSTANTE", 0, 48, "CIR", VALOR="CK")
+    a("CONSTANTE", 0, 52, "BREAL", VALOR="NBAR", TIPO="REAL")
+    a("SUMADOR", 20, 40, "SUMA", SIGNOS="+-")
+    a("SCOPE", 22, 40, "V_SUMA")
+    a("SCOPE", 3, 52, "V_BREAL")
+    a("FORTRAN", 40, 40, "CUENTA", ENTRADAS="N, P", SALIDAS="MITAD", MEMORIAS="VECES", ENTEROS="N, MITAD, VECES", CALCULO="MITAD = N/2 + P*VECES",
+      INICIO="VECES = 0", PASO="VECES = MERGE(VECES + 1, VECES, VECES < 5)")
+    a("SCOPE", 46, 40, "V_MITAD")
+    a("MENSAJE", 70, 0, "SUBE", ENTRADAS="X, N, CKT", FORMATO="Corriente {X:.2} A, umbral {IMAX}; N={N}, barra {NBAR}, 'ckt' {CKT} en {BARRA}, t {TIEMPO:.1f}")
+    a("MENSAJE", 70, 20, "CAMBIO", ENTRADAS="", CUANDO="CAMBIA", FORMATO="cambio")
+    a("MENSAJE", 70, 30, "SIEMPRE", ENTRADAS="", CUANDO="MIENTRAS", FORMATO="sigue y sigue con un texto bastante largo que no entra en un solo renglon del registro de PSSE, asi que se parte")
+    une("X", ONDA="X", SUBE="X", **{"N_" + m: "E1" for m in ("REDONDEA", "TRUNCA", "ABAJO", "ARRIBA")})
+    une("ACT", ONDA="ACT", CAMBIO="ACTIVA", SIEMPRE="ACTIVA")
+    d.agregar("ETIQUETA", *next((x.x, x.y) for x in d.componentes["SUBE"].puertos() if x.nombre == "ACTIVA"), "E_SUBE_ACT", NOMBRE="ACT")
+    une("NR", N_REDONDEA="S", VUELVE="E1", SUMA="E1", CUENTA="N")
+    d.agregar("ETIQUETA", *next((x.x, x.y) for x in d.componentes["SUBE"].puertos() if x.nombre == "N"), "E_SUBE_N", NOMBRE="NR")
+    une("TRES", TRES="S", SUMA="E2", CUENTA="P")
+    une("CIR", CIR="S", SUBE="CKT")
+    d.agregar("SCOPE", 3, 40, "V_BAR")
     d.ordenar_var()
     return d

@@ -4,23 +4,25 @@ import textwrap
 import unicodedata
 from collections import namedtuple
 
-from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, INICIAL_CC, JUEGOS, SALIDAS
+from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, INICIAL_CC, JUEGOS, OPCIONALES, SALIDAS, TIMERS
 from ..nucleo.documento import NOMBRE
 from ..nucleo.expresiones import ErrorExpresion, nombres_en, nombres_param, puntos, real, texto_de, traducir, valor_icon
 from ..nucleo.plano import aplanar
 from ..nucleo.redes import Mensaje, Redes
+from ..nucleo.tipos import tipos as tipos_de_red
 from . import bloques as B
 from . import propio as P
 from . import red as R
+from . import mensaje, timer
 from .dialecto import Dialecto, pos
-from .orden import LazoAlgebraico, ordenar
+from .orden import LazoAlgebraico, lazo, ordenar
 
 Resultado = namedtuple("Resultado", "codigo dyr mensajes senales finales")   # senales: [(texto, id)] de cada salida
 #                                                                     del diagrama; finales: números (desde 1) de las que van a PSSE
 FORMAS = ("escalon", "rampa", "pulso", "seno")
 PASIVOS = ("ETIQUETA",)
 FUENTES = ("ENTRADA", "BARRA", "RAMA")      # lo que se mide en PSSE
-RESERVADOS = {"REVISA", "SATURA", "INV_SATURA", "CONTROL_SATURA", "TABLA", "INV_TABLA", "CONTROL_TABLA", "PRUEBA"} | {"AVISA", "INYECTA", "ARRANCA"} | set(R.FUNCIONES) | P.RUTINAS   # subprogramas propios
+RESERVADOS = {"REVISA", "SATURA", "INV_SATURA", "CONTROL_SATURA", "TABLA", "INV_TABLA", "CONTROL_TABLA", "PRUEBA", "TXT_REAL", "TXT_ENTERO"} | {"AVISA", "INYECTA", "ARRANCA"} | set(R.FUNCIONES) | P.RUTINAS   # subprogramas propios
 
 
 def generar(doc, version=36, prueba=None, lugar=None):
@@ -129,6 +131,14 @@ class _Generador:
         v = c.params["VALOR"].strip()
         if texto_de(v) is not None:
             return "TEXTO", cadena(valor_icon(v))
+        t = c.params["TIPO"]
+        if t == "ENTERO" and not (v.upper() in self.lugar and self.lugar[v.upper()][0] == "ICON"):
+            n = None if nombres_en(v) else self._cuenta(v)
+            if n is not None and n != int(n):
+                raise ErrorExpresion("«%s» no es un entero" % v)
+            return "ICON", "%d" % n if n is not None else "NINT(%s)" % traducir(v, self._acceso)
+        if t == "REAL" and not (v.upper() in self.lugar and self._es_texto(v.upper())):
+            return None
         x = self._dato(v.upper()) if v.upper() in self.lugar else ("CON",)
         return x if x[0] != "CON" else None
 
@@ -147,6 +157,10 @@ class _Generador:
             q = self.p[c.id] = {}
             if c.tipo == "FORTRAN":
                 usados |= self._propio(c)
+            elif c.tipo == "TIMER" and c.params["TIPO"] in TIMERS:
+                self._timer(c)
+            elif c.tipo == "MENSAJE" and c.params["CUANDO"] in mensaje._CUANDO:
+                usados |= self._mensaje(c)
             for p in c.bloque.parametros:
                 v = str(c.params.get(p.nombre, ""))
                 if p.clase == "opcion" and v not in p.opciones:
@@ -174,6 +188,10 @@ class _Generador:
                         self.error("%s: «%s» es un texto y acá va un número" % (c.id, v), c.id)
                     else:
                         q[p.nombre] = self.d.icon(self.lugar[v][1])
+            if c.tipo == "TIMER" and c.id in self.propio:
+                self.propio[c.id].datos.append(("PT", "CON", q.get("PT")))
+                if (self._numero(c, "PT") or 0.0) < 0:
+                    self.error("%s: PT no puede ser negativo" % c.id, c.id)
             if c.tipo == "RAMA":
                 usados.add(c.params["CIRCUITO"].strip().upper())
             if c.tipo == "SUMADOR" and (not c.params["SIGNOS"] or set(c.params["SIGNOS"]) - set("+-")
@@ -186,6 +204,36 @@ class _Generador:
         for n in self.lugar:
             if n not in usados:
                 self.aviso("%s %s no se usa en el diagrama" % (self.lugar[n][0], n))
+
+    def _mensaje(self, c, tipo=None):
+        """La primera vez, con todas las entradas como reales; con la red armada, con el tipo de cada una."""
+        clases = dict({n: "CON" for n in P.lista(c.params["ENTRADAS"]) + ["ACTIVA", "TIEMPO", "DT"]}, BARRA="ICON", MAQUINA="TEXTO")
+        clases.update(tipo or {})
+        antes = self.propio.get(c.id)
+
+        def clase(n):
+            if n not in clases:
+                x = P.valor(getattr(c, "mapa", None), n, lambda k: self._dato(k) if k in self.lugar else None, self._acceso)
+                if not x:
+                    raise ErrorExpresion("«%s» no es una entrada del bloque ni está en la planilla" % n)
+                return x[0]
+            return clases[n]
+        try:
+            t = mensaje.texto(P._ascii(c.params["FORMATO"]), clase)
+        except ErrorExpresion as e:
+            self.error("%s: %s" % (c.id, e), c.id)
+            return set()
+        if antes:                          # los datos no cambian
+            self.propio[c.id] = P.Propio(mensaje.como_fortran(c, t), lambda n: None, self.modo == "rele")
+            self.propio[c.id].datos = antes.datos
+            return set()
+        return self._propio(mensaje.como_fortran(c, t))
+
+    def _timer(self, c, lentas=()):
+        f = P.Propio(timer.como_fortran(c, TIMERS[c.params["TIPO"]], lentas), lambda n: None, self.modo == "rele")
+        f.tipo = {"SET": "ENTRA", "RESET": "ENTRA"}
+        f.datos = getattr(self.propio.get(c.id), "datos", [])
+        self.propio[c.id] = f
 
     def _propio(self, c):
         def planilla(n):
@@ -232,6 +280,7 @@ class _Generador:
             return
         self.ent, self.sal, self.sals, self.previos = {}, {}, {}, {}
         activos = {c.id for c in self.activos}
+        self.enteros = {r for r, t in tipos_de_red(doc, redes).items() if t == "ENTERO"}      # cables con una variable INTEGER
         for c in self.activos:
             ps = c.bloque.puertos(c.params)
             self.ent[c.id] = [redes.red_de[(c.id, p.nombre)] for p in ps if p.sentido == "E"]
@@ -240,17 +289,20 @@ class _Generador:
             f = self.propio.get(c.id)      # del código del usuario cuentan sólo las entradas que usa el cálculo
             hacen_falta = [r for r, n in zip(self.ent[c.id], f.ent) if n in f.usa["CALCULO"]] if f else self.ent[c.id]
             self.previos[c.id] = [e[0] for e in (redes.emisor.get(r) for r in hacen_falta) if e and e[0] in activos]
+        self._lazos_de_timer(redes)
         self.nombre_red = {r: "V_" + e[0] + ("" if e[1] == "S" else "__" + e[1]) for r, e in redes.emisor.items() if e and r not in self.callados}
         self.numero_red = {}
         for c in self.activos:
             for r in self.sals[c.id]:
-                if r not in self.numero_red:
+                if r not in self.numero_red and r not in self.enteros:
                     self.numero_red[r] = len(self.numero_red) + 1
                     t = self.nombre_red[r][2:].replace("__", ".") if r in self.nombre_red else c.id
                     self.senales.append(("%s (%s)" % (t, c.params["SENAL"]) if c.tipo == "ENTRADA" else t, c.id))
         self.final = [self.numero_red.get(self.ent[c.id][0], 0) for c in self.activos if c.tipo == "SALIDA"]
         self._revisa_senales()
         for c in self.activos:
+            if c.tipo in ("A_ENTERO", "A_REAL") and (self.ent[c.id][0] in self.enteros) == (c.tipo == "A_ENTERO"):
+                self.aviso("%s: lo que le llega ya es %s" % (c.id, "un entero" if c.tipo == "A_ENTERO" else "un real"), c.id)
             if c.limitado or c.tipo == "LIMITADOR":
                 a, b = self._numero(c, "VMAX"), self._numero(c, "VMIN")
                 if a is not None and b is not None and a < b:
@@ -268,7 +320,18 @@ class _Generador:
             n += len(c.bloque.estados)
         self.ns = n
         for id, f in self.propio.items():
-            f.tipo = {e: self.directo[r][0] for e, r in zip(f.ent, self.ent[id]) if r in self.directo}
+            if self.doc.componentes[id].tipo == "TIMER":
+                continue
+            pide = {e for e in f.ent if f.tipo.get(e) == "ENTERO"}
+            for e, r in zip(f.ent, self.ent[id]):
+                f.tipo[e] = self.directo[r][0] if r in self.directo else "ENTERO" if r in self.enteros else "REAL"
+                if e in pide and f.tipo[e] not in ("ENTERO", "ICON"):
+                    self.error("%s: la entrada %s es entera y le llega un %s: usar el bloque «Real a entero»" % (id, e, f.tipo[e].lower()), id)
+            if self.doc.componentes[id].tipo == "MENSAJE":
+                tipo = f.tipo
+                self._mensaje(self.doc.componentes[id], {e: {"ENTERO": "ICON", "REAL": "CON"}.get(t, t) for e, t in tipo.items()})
+                f = self.propio[id]
+                f.tipo = tipo
             for t in f.llamadas():
                 self.error("%s: %s" % (id, t), id)
         self.l = {v: i + len(self.reserva) for i, v in enumerate(doc.orden_var)}
@@ -285,19 +348,39 @@ class _Generador:
                     SALIDAS[q.params["SENAL"]].pone == "S_" or q.params["SENAL"] == "ECOMP"))}
             self.ni, self.nc, self.nvt = ni + 3, nc + 2, self.nv + len(self.senales) + len(self.base)
 
+    def _lazos_de_timer(self, redes):
+        """Una entrada de un temporizador que vuelve de su propia salida actúa recién al final del paso."""
+        for c in self.activos:
+            if c.tipo != "TIMER":
+                continue
+            lentas = []
+            for n in ("RESET", "SET"):
+                e = redes.emisor.get(redes.red_de[(c.id, n)])
+                previos = {i: [] if i != c.id and self.doc.componentes[i].bloque.corta and not self._tiempo_nulo(i) else p for i, p in self.previos.items()}
+                if e and lazo(c.id, dict(previos, **{c.id: [e[0]]})):
+                    lentas.append(n)
+            if lentas:
+                self._timer(c, lentas)
+                self.previos[c.id] = [e[0] for e in (redes.emisor.get(redes.red_de[(c.id, n)]) for n in ("SET", "RESET") if n not in lentas) if e]
+
     def _directos(self, redes):
         """Un ICON que llega por cable a un bloque de Fortran entra como es, entero o texto, y no como REAL."""
         self.directo, self.callados, fuera = {}, set(), set()      # red -> (clase, texto que lo lee); redes sin variable REAL
+        for k, r in redes.red_de.items():
+            if (self.doc.componentes[k[0]].tipo, k[1]) in OPCIONALES and not redes.emisor.get(r):
+                self.directo[r] = "CERO", "0.0"
+                self.callados.add(r)
         for c in self.activos:
             x = self._constante(c) if c.tipo == "CONSTANTE" else None
             if x is None:
                 continue
             red = redes.red_de[(c.id, "S")]
             usan = [self.doc.componentes[k[0]] for k, r in redes.red_de.items() if r == red and k[0] != c.id]
-            otros = [u.id for u in usan if u.tipo not in PASIVOS + ("FORTRAN",)]
+            otros = [u.id for u in usan if u.tipo not in PASIVOS + ("FORTRAN", "MENSAJE")]
+            otros += [u.id for u in usan if u.tipo == "MENSAJE" and redes.red_de[(u.id, "ACTIVA")] == red and x[0] == "TEXTO"]
             self.directo[red] = x
             if x[0] == "TEXTO" and otros:
-                self.error("%s es un texto: sólo puede entrar a un bloque de Fortran, no a %s" % (c.id, ", ".join(otros)), otros[0])
+                self.error("%s es un texto: sólo puede entrar a un bloque de Fortran o de mensaje, no a %s" % (c.id, ", ".join(otros)), otros[0])
             if x[0] == "TEXTO" or usan and not otros:
                 self.callados.add(red)
                 fuera.add(c.id)
@@ -329,7 +412,7 @@ class _Generador:
             if not self.fallo and not any(all(len(set(a) & inyecta) == 1 for a in j) and inyecta <= {x for a in j for x in a} for j in juegos):
                 self.error("Faltan o sobran salidas a la red. Hace falta: " + "; o bien ".join(
                     " y ".join(" o ".join(a) for a in j) for j in juegos))
-        elif self.modo == "control" and not salidas and not any("PASO" in f.tiene for f in self.propio.values()):
+        elif self.modo == "control" and not salidas and not any("PASO" in f.tiene and self.doc.componentes[i].tipo == "FORTRAN" for i, f in self.propio.items()):
             self.error("El modelo no tiene ninguna salida a PSSE")
 
     def _curva(self, c):
@@ -363,7 +446,7 @@ class _Generador:
         for accion, id in self.pasos:
             c = self.doc.componentes[id]
             p = self.p[id]
-            e = [self.nombre_red.get(x) for x in self.ent[id]]
+            e = [self._lee(x) for x in self.ent[id]]
             v = self.nombre_red.get(self.sal[id]) if self.sal[id] is not None else None
             if accion == "salida":
                 x = self.d.lee("STATE", self._ks(id)[0])
@@ -385,13 +468,13 @@ class _Generador:
                 elif modo == 3:
                     r += [("IF (%s == 0) " % self.x["solo"] if self.prueba is not None and c.tipo == "SALIDA" else "") + x
                           for x in self._escribe(c, e[0])]
-            elif c.tipo == "FORTRAN":
+            elif c.tipo in ("FORTRAN", "TIMER", "MENSAJE"):
                 if self.sals[id]:
                     r.append(self.propio[id].llamada(2, *self._argumentos(id)))
             else:
                 r.append("%s = %s" % (v, B.directo(c, p, e)))
             if self.prueba is not None and accion != "estado":
-                r += ["CALL PRUEBA(%d, %s)" % (self.numero_red[x], self.nombre_red[x]) for x in self.sals[id]]
+                r += ["CALL PRUEBA(%d, %s)" % (self.numero_red[x], self.nombre_red[x]) for x in self.sals[id] if x in self.numero_red]
         if modo in (2, 3) and pasos:
             for id, f in self.propio.items():
                 if "PASO" in f.tiene and (f.donde == "MODE2") == (modo == 2):      # MODE 3 se llama varias veces por paso
@@ -400,8 +483,14 @@ class _Generador:
                           "   " + f.llamada(3, *self._argumentos(id)), "END IF"]
         return r
 
+    def _lee(self, red):
+        """El cable en una cuenta: los bloques de cálculo trabajan con reales."""
+        n = self.nombre_red.get(red)
+        return "REAL(%s)" % n if red in self.enteros and n else n
+
     def _argumentos(self, id):
-        return [self.directo[x][1] if x in self.directo else self.nombre_red[x] for x in self.ent[id]], [self.nombre_red[x] for x in self.sals[id]]
+        vuelve = "(%s)" if self.doc.componentes[id].tipo == "TIMER" else "%s"        # Q -> RESET: entra una copia
+        return [self.directo[x][1] if x in self.directo else (vuelve if x in self.sals[id] else "%s") % (self._lee(x) if self.doc.componentes[id].tipo == "TIMER" else self.nombre_red[x]) for x in self.ent[id]], [self.nombre_red[x] for x in self.sals[id]]
 
     def _fuente_senal(self, c):
         if c.tipo == "ENTRADA":
@@ -414,7 +503,8 @@ class _Generador:
             ck = "CIRCUITO(%s)" % x[1] if x[0] == "ICON" else x[1] if x[0] == "TEXTO" else cadena(texto_de(ck) or ck)
             return "FLUJO(%d, %s, %s, %s)" % (R.MAGNITUD_RAMA[c.params["MAGNITUD"]], self.p[c.id]["DESDE"], self.p[c.id]["HASTA"], ck)
         if c.tipo == "CONSTANTE":
-            return self.p[c.id]["VALOR"]
+            x = self._constante(c)
+            return x[1] if x else self.p[c.id]["VALOR"]
         return self.d.lee("VAR", pos("L", self.l[c.id]))
 
     def _escribe(self, c, x):
@@ -476,7 +566,7 @@ class _Generador:
             return []
         for c in fin:
             if c.tipo in ("SALIDA", "SCOPE"):
-                self.r += self._escribe(c, self.nombre_red[self.ent[c.id][0]])
+                self.r += self._escribe(c, self._lee(self.ent[c.id][0]))
             elif c.tipo == "REFERENCIA":
                 self.r.append(self.d.pone("VAR", pos("L", self.l[c.id]), self.nombre_red[self.sal[c.id]]))
             else:
@@ -490,11 +580,11 @@ class _Generador:
             for x, n in self.numero_red.items():
                 self.r.append(self.d.pone("VAR", pos("L", self.nv + n - 1), self.nombre_red[x]))
             for id, n in self.base.items():
-                self.r.append(self.d.pone("VAR", pos("L", n), self.nombre_red[self.ent[id][0] if self.sal[id] is None else self.sal[id]]))
+                self.r.append(self.d.pone("VAR", pos("L", n), self._lee(self.ent[id][0] if self.sal[id] is None else self.sal[id])))
         return self.r
 
-    def _define(self, red, expr):
-        self.r.append("%s = %s" % (self.nombre_red[red], expr))
+    def _define(self, red, expr, entero=False):
+        self.r.append("%s = %s" % (self.nombre_red[red], "NINT(%s)" % expr if red in self.enteros and not entero else expr))
         self.sabe.add(red)
 
     def _sobra(self, c):
@@ -504,20 +594,20 @@ class _Generador:
         """Intenta resolver un bloque. True si ya no queda nada por hacer con él."""
         p, ent, sal = self.p[c.id], self.ent[c.id], self.sal[c.id]
         v = self.nombre_red.get(sal)
-        e = [self.nombre_red.get(x) for x in ent]
+        e = [self._lee(x) for x in ent]
         falta = [i for i, x in enumerate(ent) if x not in self.sabe]
         listo = sal in self.sabe
         if c.tipo in FUENTES + ("CONSTANTE",):
             if listo:
                 self._sobra(c)
             else:
-                self._define(sal, self._fuente_senal(c))
+                self._define(sal, self._fuente_senal(c), c.tipo == "CONSTANTE")
             return True
-        if c.tipo == "FORTRAN":
+        if c.tipo in ("FORTRAN", "TIMER", "MENSAJE"):
             return self._paso_propio(c, ent)
         if not c.bloque.funcion:
             if not falta and not listo:
-                self._define(sal, B.directo(c, p, e))
+                self._define(sal, B.directo(c, p, e), c.tipo == "A_ENTERO")
             elif not falta:
                 self._sobra(c)
             elif listo and len(set(ent[i] for i in falta)) == 1 and len(falta) == 1:
@@ -563,7 +653,7 @@ class _Generador:
             self.sabe |= set(ent)
         elif faltan & (f.usa["INICIO"] | (f.usa["CALCULO"] if f.sal else set())):
             return False
-        elif any(sabe_sal):
+        elif any(sabe_sal) and c.tipo != "TIMER":
             self._sobra(c)
         if "INICIO" in f.tiene:
             self.r.append(f.llamada(1, *a))
@@ -592,9 +682,16 @@ class _Generador:
     def _supone(self, pendientes):
         """Sin avance: un integrador con límites descansa en el límite hacia donde lo lleva su entrada; si tampoco se conoce la
         entrada, en régimen vale cero."""
+        for c in pendientes:                       # un temporizador arranca con la salida en cero (TOF, según SET), aunque no se sepa el RESET
+            if c.tipo == "TIMER" and not self.sabe & set(self.sals[c.id]):
+                s, tof = self.ent[c.id][0], c.params["TIPO"] == "TOF"
+                if not tof or s in self.sabe:
+                    self._define(self.sals[c.id][0], "MERGE(1.0, 0.0, %s > 0.5)" % (self.directo[s][1] if s in self.directo else self._lee(s)) if tof else "0.0")
+                    self._define(self.sals[c.id][1], "0.0")
+                    return True
         for c in pendientes:
             if c.tipo in B.INTEGRAN and c.limitado and self.ent[c.id][0] in self.sabe:
-                p, u = self.p[c.id], self.nombre_red[self.ent[c.id][0]]
+                p, u = self.p[c.id], self._lee(self.ent[c.id][0])
                 v = self.nombre_red[self.sal[c.id]]
                 self._define(self.sal[c.id], B.acotar("0.0", p))
                 self.r.append("IF (%s > 0.0) %s = %s" % (u, v, p["VMAX"]))
@@ -646,7 +743,9 @@ class _Generador:
         d, q = self.d, self.q
         s = ["   " + x if x else "" for x in d.inicio] + ["", "   INTEGER %s, J, K, L, M, IB, IERR, N" % ", ".join((self._argumentos_sub,) + q.enteros)]
         s += ["   INTEGER MODE"] * d.nuevo + ["   REAL AUX"] + ["   CHARACTER(LEN=12) EQ"] * bool(q.previo)
-        vs = sorted(set(self.nombre_red.values())) + sorted("S_" + x for x in self.hay if SALIDAS[x].pone == "S_")
+        ns = sorted(self.nombre_red[r] for r in self.enteros if r in self.nombre_red)
+        s += ["   INTEGER " + ", ".join(ns[i:i + 5]) for i in range(0, len(ns), 5)]
+        vs = sorted(set(self.nombre_red.values()) - set(ns)) + sorted("S_" + x for x in self.hay if SALIDAS[x].pone == "S_")
         s += ["   REAL " + ", ".join(vs[i:i + 5]) for i in range(0, len(vs), 5)]
         return s + [""] + ["   MODE = GET_MODE()"] * d.nuevo
 
@@ -829,6 +928,8 @@ class _Generador:
             avisa, maniobras = P.rutinas(d, None if self.prueba is None else self.x["solo"], None if self.icon_rama is None else (
                 lambda n: pos("M", self.icon_rama + n)), self.doc.nombre, quien)
             s += avisa.strip("\n").split("\n") + [""]
+            if any({"TXT_REAL", "TXT_ENTERO"} & u for f in self.propio.values() for u in f.usa.values()):
+                s += mensaje.RUTINAS.strip("\n").split("\n") + [""]
             if any(f.maniobra for f in self.propio.values()):
                 s += maniobras.strip("\n").split("\n") + [""]
         ya, nombres = set(), {}
