@@ -245,10 +245,10 @@ def test_propiedades_y_datos_desde_la_pagina(v, monkeypatch):
     assert p.doc.nombre == "OTRO" and "SUBROUTINE OTRO" in p.resultado.codigo
 
 
-@pytest.mark.parametrize("campo,valor,dice", [("nombre", "2x", "empieza con letra"), ("barra", "abc", "número"), ("maquina", "123", "dos caracteres")])
+@pytest.mark.parametrize("campo,valor,dice", [("nombre", "2x", "empieza con letra"), ("BARRA", "abc", "número"), ("ID", "123", "dos caracteres")])
 def test_datos_del_modelo_malos(v, campo, valor, dice):
     d = DatosModelo(v.pagina.doc, v.pagina)
-    getattr(d, campo).setText(valor)
+    d.campos.get(campo, d.nombre).setText(valor)
     d.accept()
     assert d.result() != QDialog.Accepted and dice in d.nota.text()
 

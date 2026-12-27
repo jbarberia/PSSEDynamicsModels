@@ -1,15 +1,17 @@
 """Genera el Fortran y el registro .dyr de un documento. Devuelve texto: no escribe archivos."""
+import re
 import textwrap
 import unicodedata
 from collections import namedtuple
 
-from ..catalogo import CLASES, ENTRADAS, SALIDAS
+from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, INICIAL_CC, JUEGOS, SALIDAS
 from ..nucleo.documento import NOMBRE
 from ..nucleo.expresiones import ErrorExpresion, nombres_en, nombres_param, puntos, real, traducir
 from ..nucleo.plano import aplanar
 from ..nucleo.redes import Mensaje, Redes
 from . import bloques as B
 from . import propio as P
+from . import red as R
 from .dialecto import Dialecto, pos
 from .orden import LazoAlgebraico, ordenar
 
@@ -17,15 +19,16 @@ Resultado = namedtuple("Resultado", "codigo dyr mensajes senales finales")   # s
 #                                                                     del diagrama; finales: números (desde 1) de las que van a PSSE
 FORMAS = ("escalon", "rampa", "pulso", "seno")
 PASIVOS = ("ETIQUETA",)
-RESERVADOS = {"REVISA", "SATURA", "INV_SATURA", "CONTROL_SATURA", "TABLA", "INV_TABLA", "CONTROL_TABLA", "PRUEBA"} | {"AVISA"} | P.RUTINAS   # subprogramas propios
+FUENTES = ("ENTRADA", "BARRA", "RAMA")      # lo que se mide en PSSE
+RESERVADOS = {"REVISA", "SATURA", "INV_SATURA", "CONTROL_SATURA", "TABLA", "INV_TABLA", "CONTROL_TABLA", "PRUEBA"} | {"AVISA", "INYECTA", "ARRANCA"} | set(R.FUNCIONES) | P.RUTINAS   # subprogramas propios
 
 
-def generar(doc, version=36, prueba=None):
+def generar(doc, version=36, prueba=None, lugar=None):
     """prueba: None para el modelo final. Con un diccionario (senal, solo, forma, amp, par) da la versión de ensayo: registra todas las
     señales y suma una perturbación a la elegida (número desde 1; 0, ninguna). `solo` congela las entradas y no escribe en la máquina.
-    El código no depende de esos valores: van en el .dyr."""
+    El código no depende de esos valores: van en el .dyr. lugar: dónde se conecta, si no es el del documento."""
     p = aplanar(doc)
-    g = _Generador(p.doc, Dialecto(version), prueba)
+    g = _Generador(p.doc, version, prueba, lugar)
     g.origen = p.origen
     g.mensajes += p.mensajes
     if p.doc.componentes.keys() != doc.componentes.keys():
@@ -44,8 +47,16 @@ def cadena(t):
 
 
 class _Generador:
-    def __init__(self, doc, dialecto, prueba=None):
-        self.doc, self.d, self.prueba = doc, dialecto, prueba
+    def __init__(self, doc, version, prueba=None, lugar=None):
+        self.doc, self.prueba = doc, prueba
+        self.clase, self.sitio = CLASES[doc.clase], dict(doc.lugar, **(lugar or {}))
+        self.q = EQUIPOS[self.clase.equipo]
+        n = len(doc.icon)                  # los datos de identificación van después de los ICON del usuario
+        self.d = Dialecto(version, self.q.var, {k: ("%s" if CAMPOS[k].clase == "barra" else "CHRICN|%s") % pos("M", n + i)
+                                                for i, k in enumerate(self.q.guarda)})
+        self.d.guarda = {k: self.d.lee("CHRICN", x[7:]) if x.startswith("CHRICN|") else self.d.lee("ICON", x) for k, x in self.d.guarda.items()}
+        self.modo = self.clase.modo
+        self.reserva = R.RESERVA.get(self.clase.equipo, ()) if self.modo in ("inyecta", "control") else ()
         self.mensajes, self.arriba, self.senales, self.final = [], None, [], []
 
     def error(self, texto, id=None):
@@ -82,8 +93,10 @@ class _Generador:
         doc = self.doc
         if not NOMBRE.match(doc.nombre) or len(doc.nombre) > 16:
             self.error("Nombre de modelo no válido: letras, números y _, hasta 16, empezando con letra")
-        elif doc.it == 2 and doc.nombre.startswith("T"):
-            self.error("El nombre de un relé no puede empezar con T: su T-ENTRY se llama %s" % self._tentry)
+        elif self.modo in ("rele", "inyecta") and doc.nombre.startswith("T"):
+            self.error("El nombre de este modelo no puede empezar con T: su T-ENTRY se llama %s" % self._tentry)
+        elif self.clase.equipo == "CARGA" and doc.nombre[4:6] != "BL":
+            self.error("En los modelos de carga PSSE pide que los caracteres 5 y 6 del nombre sean BL. Por ejemplo, %sBL" % (doc.nombre + "XXXX")[:4])
         elif doc.nombre in RESERVADOS:
             self.error("El modelo no se puede llamar %s: es una función del código generado" % doc.nombre)
         self.lugar, self.valor, antes = {}, {}, len(self.mensajes)
@@ -160,7 +173,7 @@ class _Generador:
                 return P.valor(mapa, n, planilla, self._acceso)
             except ErrorExpresion as e:
                 malos.append("%s %s" % (n, e))
-        f = self.propio[c.id] = P.Propio(c, dato, self.doc.it == 2)
+        f = self.propio[c.id] = P.Propio(c, dato, self.modo == "rele")
         for t in f.errores + malos:
             self.error("%s: %s" % (c.id, t), c.id)
         return {x for n, _, _ in f.datos for x in ({n} if mapa is None else nombres_en(mapa[n]))}
@@ -206,20 +219,7 @@ class _Generador:
                     t = self.nombre_red[r][2:].replace("__", ".") if r in self.nombre_red else c.id
                     self.senales.append(("%s (%s)" % (t, c.params["SENAL"]) if c.tipo == "ENTRADA" else t, c.id))
         self.final = [self.numero_red.get(self.ent[c.id][0], 0) for c in self.activos if c.tipo == "SALIDA"]
-        salidas = [c for c in self.activos if c.tipo == "SALIDA"]
-        if self.doc.it == 2:
-            for c in salidas:
-                self.error("%s: un relé no escribe señales de la máquina" % c.id, c.id)
-        elif not salidas and not any("PASO" in f.tiene for f in self.propio.values()):
-            self.error("El modelo no tiene ninguna salida a PSSE")
-        vistas = {}
-        for c in salidas:
-            s = c.params["SENAL"]
-            if s in vistas:
-                self.error("%s: la señal %s ya la escribe %s" % (c.id, s, vistas[s]), c.id)
-            vistas[s] = c.id
-            if s in SALIDAS and s not in CLASES[doc.clase].salidas:
-                self.aviso("%s: %s no es la salida habitual de esta clase de modelo" % (c.id, s), c.id)
+        self._revisa_senales()
         for c in self.activos:
             if c.limitado or c.tipo == "LIMITADOR":
                 a, b = self._numero(c, "VMAX"), self._numero(c, "VMIN")
@@ -237,9 +237,9 @@ class _Generador:
             self.k[c.id] = [n + i for i in range(len(c.bloque.estados))]
             n += len(c.bloque.estados)
         self.ns = n
-        self.l = {v: i for i, v in enumerate(doc.orden_var)}
-        self.nv = len(doc.orden_var)
-        ni, nc = len(doc.icon), len(doc.con)
+        self.l = {v: i + len(self.reserva) for i, v in enumerate(doc.orden_var)}
+        self.nv = len(doc.orden_var) + len(self.reserva)
+        ni, nc = len(doc.icon) + len(self.q.guarda), len(doc.con)
         self.icon_rama = ni if any(f.rama for f in self.propio.values()) else None
         ni += 0 if self.icon_rama is None else 3
         self.ni, self.nc, self.nvt = ni, nc, self.nv
@@ -247,8 +247,38 @@ class _Generador:
             self.x = {"senal": self.d.icon(ni), "solo": self.d.icon(ni + 1), "forma": self.d.icon(ni + 2),
                       "amp": self.d.con(nc), "par": self.d.con(nc + 1)}
             self.base = {c.id: self.nv + len(self.senales) + i for i, c in enumerate(
-                q for q in self.activos if q.tipo == "ENTRADA")}
+                q for q in self.activos if q.tipo in FUENTES or q.tipo == "SALIDA" and (
+                    SALIDAS[q.params["SENAL"]].pone == "S_" or q.params["SENAL"] == "ECOMP"))}
             self.ni, self.nc, self.nvt = ni + 3, nc + 2, self.nv + len(self.senales) + len(self.base)
+
+    def _revisa_senales(self):
+        """Que las señales existan en el equipo del modelo y que estén las salidas que hacen falta."""
+        clase, salidas, vistas = self.clase, [c for c in self.activos if c.tipo == "SALIDA"], {}
+        for c in self.activos:
+            s = c.params.get("SENAL")
+            if c.tipo == "ENTRADA" and s in ENTRADAS and clase.equipo not in ENTRADAS[s].equipos:
+                self.error("%s: un modelo de la clase «%s» no tiene la señal %s" % (c.id, clase.descripcion, s), c.id)
+        for c in salidas:
+            s = c.params["SENAL"]
+            if s in vistas:
+                self.error("%s: la señal %s ya la escribe %s" % (c.id, s, vistas[s]), c.id)
+            vistas[s] = c.id
+            if s not in SALIDAS or s in clase.salidas:
+                continue
+            if clase.equipo in SALIDAS[s].equipos and self.modo == "control" and SALIDAS[s].pone != "S_":
+                self.aviso("%s: %s no es la salida habitual de esta clase de modelo" % (c.id, s), c.id)
+            else:
+                self.error("%s: un modelo de la clase «%s» no escribe %s%s" % (
+                    c.id, clase.descripcion, s, "; escribe " + ", ".join(clase.salidas) if clase.salidas else ""), c.id)
+        self.hay = {x for x in vistas if x in SALIDAS}
+        if self.modo == "inyecta":
+            juegos = JUEGOS[clase.equipo]
+            inyecta = {s for s in vistas if s in SALIDAS and SALIDAS[s].pone == "S_"}
+            if not self.fallo and not any(all(len(set(a) & inyecta) == 1 for a in j) and inyecta <= {x for a in j for x in a} for j in juegos):
+                self.error("Faltan o sobran salidas a la red. Hace falta: " + "; o bien ".join(
+                    " y ".join(" o ".join(a) for a in j) for j in juegos))
+        elif self.modo == "control" and not salidas and not any("PASO" in f.tiene for f in self.propio.values()):
+            self.error("El modelo no tiene ninguna salida a PSSE")
 
     def _curva(self, c):
         """Los mismos controles que hace el código en MODE 1, pero antes de compilar."""
@@ -276,7 +306,7 @@ class _Generador:
     def _ks(self, id):
         return [pos("K", n) for n in self.k[id]]
 
-    def _calculo(self, modo):
+    def _calculo(self, modo, pasos=True):
         r = []
         for accion, id in self.pasos:
             c = self.doc.componentes[id]
@@ -288,14 +318,21 @@ class _Generador:
                 r.append("%s = %s" % (v, B.acotar(x, p) if c.limitado else x))
             elif c.bloque.funcion:
                 r.append("%s = %s" % ("AUX" if accion == "estado" else v, B.funcion(c, p, modo, e[0], self._ks(id))))
-            elif c.tipo in ("ENTRADA", "CONSTANTE", "REFERENCIA"):
+            elif c.tipo in FUENTES + ("CONSTANTE", "REFERENCIA"):
                 r.append("%s = %s" % (v, self._fuente_senal(c)))
-                if self.prueba is not None and c.tipo == "ENTRADA":
+                if self.prueba is not None and c.tipo in FUENTES:
                     r.append("IF (%s /= 0) %s = %s" % (self.x["solo"], v, self.d.lee("VAR", pos("L", self.base[id]))))
             elif c.tipo in ("SALIDA", "SCOPE"):
-                if modo == 3:
-                    libre = "IF (%s == 0) " % self.x["solo"] if self.prueba is not None and c.tipo == "SALIDA" else ""
-                    r.append(libre + self._escribe(c, e[0]))
+                if c.params.get("SENAL") == "ECOMP":                       # antes de MODE 2 PSSE repone ECOMP = ETERM: se escribe siempre
+                    r += self._escribe(c, e[0])
+                    if self.prueba is not None:
+                        r += ["IF (%s /= 0) %s" % (self.x["solo"], x) for x in self._escribe(c, self.d.lee("VAR", pos("L", self.base[id])))]
+                elif modo == 3 and id in getattr(self, "base", {}):        # lo que se inyecta tiene que tener un valor siempre
+                    r += ["S_%s = %s" % (c.params["SENAL"], e[0]), "IF (%s /= 0) S_%s = %s" % (
+                        self.x["solo"], c.params["SENAL"], self.d.lee("VAR", pos("L", self.base[id])))]
+                elif modo == 3:
+                    r += [("IF (%s == 0) " % self.x["solo"] if self.prueba is not None and c.tipo == "SALIDA" else "") + x
+                          for x in self._escribe(c, e[0])]
             elif c.tipo == "FORTRAN":
                 if self.sals[id]:
                     r.append(self.propio[id].llamada(2, *self._argumentos(id)))
@@ -303,7 +340,7 @@ class _Generador:
                 r.append("%s = %s" % (v, B.directo(c, p, e)))
             if self.prueba is not None and accion != "estado":
                 r += ["CALL PRUEBA(%d, %s)" % (self.numero_red[x], self.nombre_red[x]) for x in self.sals[id]]
-        if modo in (2, 3):
+        if modo in (2, 3) and pasos:
             for id, f in self.propio.items():
                 if "PASO" in f.tiene and (f.donde == "MODE2") == (modo == 2):      # MODE 3 se llama varias veces por paso
                     u, t = pos("L", self.l[id + ".ULTIMO"]), self.d.escalar("TIME")
@@ -317,14 +354,40 @@ class _Generador:
     def _fuente_senal(self, c):
         if c.tipo == "ENTRADA":
             return self.d.senal(ENTRADAS[c.params["SENAL"]].lee)
+        if c.tipo == "BARRA":
+            return "EN_BARRA(%d, %s)" % (R.MAGNITUD_BARRA[c.params["MAGNITUD"]], self.p[c.id]["NUMERO"])
+        if c.tipo == "RAMA":
+            ck = c.params["CIRCUITO"].strip().upper()
+            ck = "CIRCUITO(%s)" % self.d.icon(self.lugar[ck][1]) if self.lugar.get(ck, ("",))[0] == "ICON" else cadena(ck)
+            return "FLUJO(%d, %s, %s, %s)" % (R.MAGNITUD_RAMA[c.params["MAGNITUD"]], self.p[c.id]["DESDE"], self.p[c.id]["HASTA"], ck)
         if c.tipo == "CONSTANTE":
             return self.p[c.id]["VALOR"]
         return self.d.lee("VAR", pos("L", self.l[c.id]))
 
     def _escribe(self, c, x):
-        if c.tipo == "SALIDA":
-            return self.d.pone(c.params["SENAL"], "MC", x)
-        return self.d.pone("VAR", pos("L", self.l[c.id]), x)
+        """Líneas que escriben la salida de PSSE o la VAR."""
+        if c.tipo != "SALIDA":
+            return [self.d.pone("VAR", pos("L", self.l[c.id]), x)]
+        s = c.params["SENAL"]
+        p = SALIDAS[s].pone
+        if p == "S_":
+            return ["S_%s = %s" % (s, x)]
+        if p.startswith("CALL"):           # PSSE toma la señal auxiliar de la primera VAR
+            return [self.d.pone("VAR", "L", x), p % x]
+        return [self.d.senal("{=" + p[1:-1].partition(":")[0] + ":" + x + (":" + p[1:-1].partition(":")[2] if ":" in p else "") + "}")]
+
+    def _conocida(self, c):
+        """La salida arranca con un valor que ya calculó PSSE. Se puede cambiar en el bloque."""
+        return {"PSSE": True, "DIAGRAMA": False}.get(c.params["INICIO"], SALIDAS[c.params["SENAL"]].conocida)
+
+    def _despeja(self, c):
+        """La entrada es una referencia que este modelo calcula al arrancar."""
+        s = c.params.get("SENAL")
+        return c.tipo == "ENTRADA" and {"MIDE": False, "DESPEJA": True}.get(
+            c.params["INICIO"], self.modo != "rele" and s in self.clase.despeja)
+
+    def _inicial(self, s):
+        return self.d.senal(INICIAL_CC.get((self.clase.equipo, s)) or SALIDAS[s].lee)
 
     # ---- inicialización (MODE 1) -------------------------------------------------------------------------------------
     def _inicio(self):
@@ -336,12 +399,13 @@ class _Generador:
                 self._revisa(c)
         pendientes, fin = [], []
         for c in self.activos:
-            if c.tipo == "SALIDA" and SALIDAS[c.params["SENAL"]].conocida:
-                self._define(self.ent[c.id][0], self.d.lee(c.params["SENAL"], "MC"))
+            if c.tipo == "SALIDA" and self._conocida(c):
+                self._define(self.ent[c.id][0], self._inicial(c.params["SENAL"]))
+                if "{" not in SALIDAS[c.params["SENAL"]].lee and SALIDAS[c.params["SENAL"]].pone != "S_":         # el valor no viene de PSSE: hay que dárselo a los demás modelos
+                    fin.append(c)
             elif c.tipo in ("SALIDA", "SCOPE"):
                 fin.append(c)
-            elif c.tipo == "REFERENCIA" or (c.tipo == "ENTRADA" and ENTRADAS[c.params["SENAL"]].referencia
-                                               and self.doc.it != 2):
+            elif c.tipo == "REFERENCIA" or self._despeja(c):
                 fin.append(c)
             else:
                 pendientes.append(c)
@@ -359,11 +423,13 @@ class _Generador:
             return []
         for c in fin:
             if c.tipo in ("SALIDA", "SCOPE"):
-                self.r.append(self._escribe(c, self.nombre_red[self.ent[c.id][0]]))
+                self.r += self._escribe(c, self.nombre_red[self.ent[c.id][0]])
             elif c.tipo == "REFERENCIA":
                 self.r.append(self.d.pone("VAR", pos("L", self.l[c.id]), self.nombre_red[self.sal[c.id]]))
             else:
-                self.r.append(self.d.pone(c.params["SENAL"], "MC", self.nombre_red[self.sal[c.id]]))
+                x = ENTRADAS[c.params["SENAL"]].lee
+                self.r.append(self.d.senal("{=" + x[1:-1].partition(":")[0] + ":" + self.nombre_red[self.sal[c.id]] + (
+                    ":" + x[1:-1].partition(":")[2] if ":" in x else "") + "}"))
         for id, f in self.propio.items():
             if "PASO" in f.tiene:
                 self.r.append(self.d.pone("VAR", pos("L", self.l[id + ".ULTIMO"]), self.d.escalar("TIME")))
@@ -371,7 +437,7 @@ class _Generador:
             for x, n in self.numero_red.items():
                 self.r.append(self.d.pone("VAR", pos("L", self.nv + n - 1), self.nombre_red[x]))
             for id, n in self.base.items():
-                self.r.append(self.d.pone("VAR", pos("L", n), self.nombre_red[self.sal[id]]))
+                self.r.append(self.d.pone("VAR", pos("L", n), self.nombre_red[self.ent[id][0] if self.sal[id] is None else self.sal[id]]))
         return self.r
 
     def _define(self, red, expr):
@@ -388,7 +454,7 @@ class _Generador:
         e = [self.nombre_red[x] for x in ent]
         falta = [i for i, x in enumerate(ent) if x not in self.sabe]
         listo = sal in self.sabe
-        if c.tipo in ("ENTRADA", "CONSTANTE"):
+        if c.tipo in FUENTES + ("CONSTANTE",):
             if listo:
                 self._sobra(c)
             else:
@@ -463,6 +529,8 @@ class _Generador:
 
     def _estado(self, c, destino, v, ks):
         self.r.append("%s = %s" % (destino, B.funcion(c, self.p[c.id], 1, v, ks)))
+        if c.tipo == "INTEGRADOR":
+            self.r.append("IF (%s == 0.0) IERR = 4" % self.p[c.id]["T"])
         self._revisa(c)
 
     def _revisa(self, c):
@@ -492,8 +560,9 @@ class _Generador:
         """(clase, letra, [(nombre, descripción)])"""
         d = self.doc
         des = {n: t for n, t, _ in d.variables()}
-        var = [(v, des[v] or v) for v in d.orden_var]
+        var = list(self.reserva) + [(v, des[v] or v) for v in d.orden_var]
         con, icon = [(f.nombre, _une(f.descripcion, f.unidad)) for f in d.con], [(f.nombre, f.descripcion) for f in d.icon]
+        icon += [("EQ_" + k, "Equipo propio: " + CAMPOS[k].titulo) for k in self.q.guarda]
         if self.icon_rama is not None:
             icon += [("RAMA%d" % n, "Lugar de trabajo para abrir ramas") for n in (1, 2, 3)]
         if self.prueba is not None:
@@ -509,24 +578,43 @@ class _Generador:
     def _tentry(self):
         return "T" + self.doc.nombre[1:]             # PSSE cambia la primera letra
 
-    def _indices(self):
-        d = self.d
-        return ["   %s = %s" % (x, d.lee("STRTCCT" if self.doc.it == 2 else "STRTIN", "%d, ISLOT" % (n + 1))) for n, x in enumerate("JKLM")] + [
-            "   IB = " + d.lee("NUMTRM", "MC"), ""]
+    @property
+    def _argumentos_sub(self):
+        return ", ".join((self.q.var,) + self.q.args)
 
-    def _declara(self):
-        d = self.d
-        s = ["   " + x if x else "" for x in d.inicio] + ["", "   INTEGER MC, ISLOT, J, K, L, M, IB, IERR, N"]
-        s += ["   INTEGER MODE"] * d.nuevo + ["   REAL AUX"]
-        vs = sorted(set(self.nombre_red.values()))
+    def _indices(self):
+        x, d = self.q.indices, self.d
+        r = ["   %s = %s" % (n, d.senal(x[k]) if isinstance(x, tuple) else d.lee(x, "%d, ISLOT" % (k + 1))) for k, n in enumerate("JKLM")]
+        if any("BSSQNC" in t for t in self.q.barra(d.version)):
+            r.append("   IB = 0")
+        return r + ["   " + d.senal(t) for t in self.q.barra(d.version)] + [""]
+
+    def _declara(self, entero=True):
+        d, q = self.d, self.q
+        s = ["   " + x if x else "" for x in d.inicio] + ["", "   INTEGER %s, J, K, L, M, IB, IERR, N" % ", ".join((self._argumentos_sub,) + q.enteros)]
+        s += ["   INTEGER MODE"] * d.nuevo + ["   REAL AUX"] + ["   CHARACTER(LEN=12) EQ"] * bool(q.previo)
+        vs = sorted(set(self.nombre_red.values())) + sorted("S_" + x for x in self.hay if SALIDAS[x].pone == "S_")
         s += ["   REAL " + ", ".join(vs[i:i + 5]) for i in range(0, len(vs), 5)]
         return s + [""] + ["   MODE = GET_MODE()"] * d.nuevo
 
+    def _fuera(self):
+        return self.d.senal(self.q.fuera(self.d.version))
+
     def _fuente_tentry(self):
-        """Los relés corren acá, una vez por paso, con la red convergida."""
-        s = ["", "SUBROUTINE %s(MC, ISLOT)" % self._tentry, "   ! T-ENTRY: PSSE lo llama apenas resuelta la red (IT=2)", ""]
-        s += self._declara() + ["   IF (MODE /= 3 .OR. .NOT. %s) RETURN" % self.d.escalar("IFLAG")] + self._indices()
-        s += ["   IF (IB <= 0) RETURN", ""] + ["   " + x for x in self._calculo(3)] + [""] + self._subprogramas(False)
+        """Los relés corren acá, una vez por paso, con la red convergida. Los que inyectan, en cada iteración de la red."""
+        iny = self.modo == "inyecta"
+        s = ["", "SUBROUTINE %s(%s)" % (self._tentry, self._argumentos_sub), "   ! T-ENTRY: PSSE lo llama %s" % (
+            "en cada iteracion de la red, para sumar la corriente" if iny else "apenas resuelta la red (IT=2)"), ""]
+        s += self._declara() + ["   IF (MODE /= 1 .AND. MODE /= 3) RETURN" if iny else
+                                "   IF (MODE /= 3 .OR. .NOT. %s) RETURN" % self.d.escalar("IFLAG")] + self._indices()
+        if self._fuera():
+            s += ["   IF (%s) RETURN" % self._fuera(), ""]
+        if not iny:
+            return s + ["   " + x for x in self._calculo(3)] + [""] + self._subprogramas(False) + ["END SUBROUTINE %s" % self._tentry]
+        s.append("   IF (MODE == 1) THEN      ! antes de las condiciones iniciales del modelo")
+        if self.clase.equipo in ("FACTS", "DC2", "VSC", "MTDC"):      # de los demás, PSSE ya tiene la corriente inicial
+            s += ["      S_%s = %s" % (x, self._inicial(x)) for x in sorted(self.hay) if SALIDAS[x].pone == "S_"] + ["      CALL INYECTA"]
+        s += ["      RETURN", "   END IF"] + ["   " + x for x in self._calculo(3, False)] + ["   CALL INYECTA", ""] + self._subprogramas(False)
         return s + ["END SUBROUTINE %s" % self._tentry]
 
     def _fuente(self, inicio):
@@ -534,14 +622,15 @@ class _Generador:
         nc, ni = self.nc, self.ni
         s = ["!" + "-" * 78, "! %s - %s" % (doc.nombre, ascii_(doc.descripcion) or ascii_(CLASES[doc.clase].descripcion)),
              "! Generado por el editor de modelos para PSSE %d. Los cambios se hacen en el diagrama." % d.version, "!",
-             "! USRMDL IC=%d IT=%d  NICON=%d NCON=%d NSTATE=%d NVAR=%d" % (doc.ic, doc.it, ni, nc, self.ns, self.nvt)]
+             "! %s IC=%d IT=%d  NICON=%d NCON=%d NSTATE=%d NVAR=%d" % (
+                 self.q.registro(d.version).split("'USR")[1].split("'")[0].join(("USR", "")), doc.ic, doc.it, ni, nc, self.ns, self.nvt)]
         for clase, letra, filas in self._filas():
             for n, (nom, des) in enumerate(filas):
                 s.append(("!   %-12s %-14s %s" % ("%s(%s)" % (clase, pos(letra, n)), nom, ascii_(des))).rstrip())
         s.append("!" + "-" * 78)
-        if d.nuevo and any(f.maniobra for f in self.propio.values()):
+        if d.nuevo and (any(f.maniobra for f in self.propio.values()) or self._usa_api()):
             s.append("!DEC$ OBJCOMMENT LIB:\"psseng.lib\"")
-        s += ["SUBROUTINE %s(MC, ISLOT)" % doc.nombre, ""]
+        s += ["SUBROUTINE %s(%s)" % (doc.nombre, self._argumentos_sub), ""]
         c = s.append
         s += self._declara()
         c("   IF (MODE == 8) THEN")
@@ -555,7 +644,12 @@ class _Generador:
         c("")
         s += self._indices()
         c("   IF (MODE <= 4) THEN")
-        c("      IF (IB <= 0) RETURN")
+        if self._fuera():
+            c("      IF (%s) %s" % (self._fuera(), "THEN" if self.modo == "inyecta" and self.clase.equipo in R.ARRANQUE else "RETURN"))
+            if self.modo == "inyecta" and self.clase.equipo in R.ARRANQUE:
+                if self.clase.equipo != "IND":
+                    s += ["         " + d.pone(x, "MC", "(0.0, 0.0)" if x == "ISORCE" else "0.0") for x in ("ISORCE", "PELEC", "QELEC", "ETERM", "ECOMP")]
+                s += ["         RETURN", "      END IF"]
         c("      IF (%s) THEN" % d.escalar("MIDTRM"))
         c("         CALL NOTMID")
         c("         RETURN")
@@ -563,9 +657,12 @@ class _Generador:
         c("   END IF")
         c("")
         c("   SELECT CASE (MODE)")
+        fin = ["CALL INYECTA"] if self.modo == "inyecta" and self.clase.equipo in ("MAQ", "EOL") else []      # la fuente se escribe también acá
+        if self.modo == "inyecta" and self.clase.equipo in R.ARRANQUE:
+            inicio = ["CALL ARRANCA"] + inicio
         for modo, titulo, cuerpo in ((1, "condiciones iniciales", inicio), (2, "derivadas", self._calculo(2)),
-                                     (3, "salidas: van en el T-ENTRY, %s" % self._tentry if doc.it == 2 else "salidas",
-                                      ["RETURN"] if doc.it == 2 else self._calculo(3))):
+                                     (3, "salidas: van en el T-ENTRY, %s" % self._tentry if self.modo == "rele" else "salidas",
+                                      ["RETURN"] if self.modo == "rele" else self._calculo(3) + fin)):
             c("   CASE (%d)      ! %s" % (modo, titulo))
             s += ["      " + x for x in cuerpo]
         c("   CASE (4)      ! cantidad de estados")
@@ -581,7 +678,7 @@ class _Generador:
         c("")
         s += self._subprogramas()
         c("END SUBROUTINE %s" % doc.nombre)
-        if doc.it == 2:
+        if self.modo in ("rele", "inyecta"):
             s += self._fuente_tentry()
         return "\n".join(y for x in s for y in _parte(x)) + "\n"
 
@@ -601,31 +698,82 @@ class _Generador:
             r += self._informe("'(3X,A,T24,G14.6)'", cadena(f.nombre), self.d.con(n))
         return r
 
+    @property
+    def _numeros(self):
+        return "'%s' %d %d %d %d %d %d" % (self.doc.nombre, self.doc.ic, self.doc.it, self.ni, self.nc, self.ns, self.nvt)
+
     def _dyda(self):
-        doc, d = self.doc, self.d
-        r = self._informe("'(I7,A,A,A)'", "NUMBUS(ABS(IB))", "' ''USRMDL'' '''", "TRIM(%s)" % d.lee("MACHID", "MC"),
-                          cadena("' '%s' %d %d %d %d %d %d" % (doc.nombre, doc.ic, doc.it, self.ni, self.nc, self.ns, self.nvt)))
-        for clase, letra, n, f, por in (("ICON", "M", self.ni, "I11", 6), ("CON", "J", self.nc, "G15.8", 5)):
-            if n:
-                r.append("DO N = 0, %d, %d" % (n - 1, por))
+        d, q = self.d, self.q
+        r, formato, lista = [d.senal(t) for t in q.previo], [], []
+        for i, t in enumerate(re.split(r"\{(\w+)\}", q.registro(d.version))):
+            if i % 2 == 0:
+                if t:
+                    formato.append("A")
+                    lista.append(cadena(t))
+            elif t == "M":
+                formato.append("A")
+                lista.append(cadena(self._numeros))
+            else:
+                entero = CAMPOS[t].clase not in ("id", "nombre")
+                x = d.senal(q.lee.get(t) or (q.numero if t == "BARRA" else q.id(d.version) if t in ("ID", "NOMBRE") else "{#%s}" % t))
+                formato.append(("I7" if not i or i == 1 else "I0") if entero else "A")
+                lista.append(x if entero else "TRIM(%s)" % x)
+        r += self._informe("'(%s)'" % ",".join(formato), *lista)
+        ni = len(self.doc.icon)
+        propios = [d.guarda[k] if CAMPOS[k].clase == "barra" else "CHAR(39)//TRIM(%s)//CHAR(39)" % d.guarda[k] for k in q.guarda]
+        for clase, letra, desde, n, f, por in (("ICON", "M", 0, ni, "I11", 6), (None, None, 0, 0, "", 0), ("ICON", "M", ni + len(propios), self.ni, "I11", 6),
+                                               ("CON", "J", 0, self.nc, "G15.8", 5)):
+            if clase is None and propios:
+                r += self._informe("'(7X,%s)'" % ",".join("I11,1X" if CAMPOS[k].clase == "barra" else "A,1X" for k in q.guarda), *propios)
+            elif clase and n > desde:
+                r.append("DO N = %d, %d, %d" % (desde, n - 1, por))
                 r += ["   " + x for x in self._informe(
                     "'(7X,%d(%s,1X))'" % (por, f), "(%s, IERR = N, MIN(N + %d, %d))" % (d.lee(clase, letra + "+IERR"), por - 1, n - 1))]
                 r.append("END DO")
         return r + self._informe("'(7X,A)'", "'/'")
 
+    def _usa(self, nombre):
+        """Funciones de red.py que usan las señales, las salidas o los bloques de medición."""
+        t = [self._fuente_senal(c) for c in self.activos if c.tipo in FUENTES] + [self._inicial(s) for s in self.hay if SALIDAS[s].lee]
+        t.append(R.inyecta(self.clase.equipo, self.hay) if self.modo == "inyecta" else "")
+        t.append(R.ARRANQUE.get(self.clase.equipo, "") if self.modo == "inyecta" else "")
+        return any(re.search(r"\b%s\(" % nombre, x) for x in t)
+
+    def _usa_api(self):
+        return self._usa("FLUJO") or self._usa("EN_BARRA") or self._usa("DATO") or "BSSQNC" in str(self.q.barra(self.d.version))
+
+    def _de_red(self, principal):
+        """Subprogramas de INYECTA, ARRANCA y las mediciones."""
+        s, q = [], self.clase.equipo
+        sangra = lambda t, n: [" " * n + x if x else "" for x in t.strip("\n").split("\n")]
+        if self.modo == "inyecta" and (not principal or q in ("MAQ", "EOL")):
+            s += ["   SUBROUTINE INYECTA", "      ! pasa a la red lo que calculo el diagrama", "      COMPLEX :: VT, U, C, S", "      REAL :: VM, P, Q, ANG",
+                  "      INTEGER :: IT"] + sangra(self.d.senal(R.inyecta(q, self.hay)), 6) + ["   END SUBROUTINE INYECTA", ""]
+        if self.modo == "inyecta" and principal and q in R.ARRANQUE:
+            s += ["   SUBROUTINE ARRANCA", "      COMPLEX :: VT, C, S, Y", "      REAL :: XC"] + sangra(self.d.senal(R.ARRANQUE[q]), 6) + [
+                "   END SUBROUTINE ARRANCA", ""]
+        for n, t in R.FUNCIONES.items():
+            if self._usa(n):
+                if n == "ESTATICA" and not self.d.nuevo:
+                    t = t.replace("   REAL :: VM, T\n", "   REAL :: VM, T\n   REAL, EXTERNAL :: CNSTPQ, CNSTCR\n")
+                s += sangra(self.d.senal(t), 3) + [""]
+        return s
+
     def _subprogramas(self, principal=True):
         """Todo lo que va después de CONTAINS."""
         s, d = self._revisa_sub(principal), self.d
+        quien = d.senal(self.q.numero), d.senal(self.q.id(d.version)) or "' '"
+        s += ([""] if s and s[-1] else []) + self._de_red(principal)
         if self.propio:
             avisa, maniobras = P.rutinas(d, None if self.prueba is None else self.x["solo"], None if self.icon_rama is None else (
-                lambda n: pos("M", self.icon_rama + n)), self.doc.nombre)
+                lambda n: pos("M", self.icon_rama + n)), self.doc.nombre, quien)
             s += avisa.strip("\n").split("\n") + [""]
             if any(f.maniobra for f in self.propio.values()):
                 s += maniobras.strip("\n").split("\n") + [""]
         ya, nombres = set(), {}
         for id, f in self.propio.items():
             lugar = {m: pos("L", self.l["%s.%s" % (id, m)]) for m in f.mem}
-            s += ["   " + x if x else x for x in f.subrutina(d, lugar)]
+            s += ["   " + x if x else x for x in f.subrutina(d, lugar, quien, self.q.largo)]
             t = f.codigo["SUBPROGRAMAS"]
             if t and t not in ya:          # dos bloques iguales comparten sus subprogramas
                 ya.add(t)
@@ -677,16 +825,16 @@ class _Generador:
               CASE (3)
                  TXT = 'tiene ganancia cero'
               CASE (4)
-                 TXT = 'tiene datos de la curva no validos'
+                 TXT = 'tiene un tiempo nulo o datos de la curva no validos'
               CASE (5)
                  TXT = 'no llega al valor inicial con su curva'
               CASE DEFAULT
                  RETURN
               END SELECT
-              WRITE(DBUF01, '(A,I7,1X,5A)') ' %s en ', NUMBUS(ABS(IB)), TRIM(%s), ': ', BLOQUE, ' ', TRIM(TXT)
+              WRITE(DBUF01, '(A,I7,1X,5A)') ' %s en ', %s, TRIM(%s), ': ', BLOQUE, ' ', TRIM(TXT)
               CALL REPORTS(%s, DBUF01, 1)
            END SUBROUTINE REVISA
-        """ % (self.doc.nombre, self.d.lee("MACHID", "MC"), self.d.escalar("IPRT"))
+        """ % (self.doc.nombre, self.d.senal(self.q.numero), self.d.senal(self.q.id(self.d.version)) or "' '", self.d.escalar("IPRT"))
         s = textwrap.indent(textwrap.dedent(s).strip(), "   ")
         if not principal:
             return "".join(B.AUXILIARES[t] for t in sorted(tipos)).split("\n") if tipos else []
@@ -696,10 +844,12 @@ class _Generador:
     def _dyr(self):
         doc = self.doc
         ns = sum(len(c.bloque.estados) for c in doc.componentes.values())
-        ni, nc, nv = (self.ni, self.nc, self.nvt) if hasattr(self, "ni") else (len(doc.icon), len(doc.con), len(doc.orden_var))
-        s = ["%s 'USRMDL' '%s' '%s' %d %d %d %d %d %d" % (doc.barra, doc.maquina, doc.nombre, doc.ic, doc.it, ni, nc, ns, nv)]
+        ni, nc, nv = (self.ni, self.nc, self.nvt) if hasattr(self, "ni") else (
+            len(doc.icon) + len(self.q.guarda), len(doc.con), len(doc.orden_var) + len(self.reserva))
+        s = [self.q.registro(self.d.version).format(M="'%s' %d %d %d %d %d %d" % (doc.nombre, doc.ic, doc.it, ni, nc, ns, nv), **self.sitio)]
         q = self.prueba if hasattr(self, "ni") else None
         datos = [str(self.valor[f.nombre]) for f in doc.icon]
+        datos += [self.sitio[k] if CAMPOS[k].clase == "barra" else "'%s'" % self.sitio[k] for k in self.q.guarda]
         if getattr(self, "icon_rama", None) is not None:
             datos += ["0"] * 3
         if q is not None:

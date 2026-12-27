@@ -6,7 +6,7 @@ Inversa: en MODE 1, da las entradas a partir de las salidas.
 Dónde corre «una vez por paso» (medido en PSSE 34 y 36 contra la maniobra hecha desde afuera):
   MODE 2    con la red resuelta, antes de integrar. Las maniobras no actúan.
   MODE 3    al calcular las salidas, antes de resolver la red. Las maniobras actúan. PSSE no admite otra cosa en los controles de máquina.
-  T-ENTRY   apenas resuelta la red (IT=2). Es el lugar de los relés: sólo en la clase REL. Las maniobras actúan."""
+  T-ENTRY   apenas resuelta la red (IT=2). Es el lugar de las protecciones y de los «otros». Las maniobras actúan."""
 import re
 import unicodedata
 
@@ -16,7 +16,7 @@ from ..nucleo.expresiones import ErrorExpresion, identificadores, traducir
 
 PARTES = (("INICIO", 1), ("CALCULO", 2), ("PASO", 3), ("INVERSA", 4))
 DADOS = ("TIEMPO", "DT", "BARRA", "MAQUINA")
-RESERVADOS = {"J", "L", "M", "MC", "ACCION", "CON", "ICON", "VAR", "STATE", "TIME", "DELT", "REAL"} | set(DADOS)
+RESERVADOS = {"J", "L", "M", "MC", "LD", "KM", "RS", "IDVX", "IDVT", "ISGX", "IDC", "IDX", "IMC", "MINS", "ACCION", "CON", "ICON", "VAR", "STATE", "TIME", "DELT", "REAL"} | set(DADOS)
 MANIOBRAS = {"DIST_MACHINE_TRIP": ("DISPARA_MAQUINA", 2), "DIST_BRANCH_TRIP": ("ABRE_RAMA", 3), "DIST_BUS_TRIP": ("DESCONECTA_BARRA", 1)}
 RUTINAS = {n for n, _ in MANIOBRAS.values()}
 
@@ -83,7 +83,7 @@ class Propio:
         self.donde = q["DONDE"] if q["DONDE"] != "AUTO" else "TENTRY" if rele else "MODE3"
         if self.codigo["PASO"].strip():
             if self.donde == "TENTRY" and not rele:
-                self.errores.append("PSSE admite el T-ENTRY sólo en la clase «Relé o protección»")
+                self.errores.append("PSSE admite el T-ENTRY sólo en las clases de protección, dispositivo de rama y otros")
             elif self.donde == "MODE3" and rele:
                 self.errores.append("un relé corre en el T-ENTRY o en MODE 2")
             if self.donde == "MODE2" and self.maniobra:
@@ -106,16 +106,16 @@ class Propio:
     def llamada(self, accion, ent, sal):
         return "CALL BLQ_%s(%s)" % (self.id, ", ".join([str(accion)] + ent + sal))
 
-    def subrutina(self, d, lugar):
-        """d: dialecto; lugar[memoria] -> texto del índice de su VAR"""
+    def subrutina(self, d, lugar, quien, largo=2):
+        """d: dialecto; lugar[memoria] -> texto del índice de su VAR; quien: número e identificador del equipo"""
         s = ["SUBROUTINE BLQ_%s(%s)" % (self.id, ", ".join(["ACCION"] + self.ent + self.sal)), "   IMPLICIT NONE",
              "   INTEGER, INTENT(IN) :: ACCION"]
         s += ["   REAL, INTENT(INOUT) :: %s" % n for n in self.ent + self.sal]
         s += ["   REAL :: %s" % n for n in self.mem]
         s += ["   %s :: %s" % ("INTEGER" if c == "ICON" else "REAL", n) for n, c, _ in self.datos]
-        s += ["   REAL :: TIEMPO, DT", "   INTEGER :: BARRA", "   CHARACTER(LEN=2) :: MAQUINA",
-              "   TIEMPO = " + d.escalar("TIME"), "   DT = " + d.escalar("DELT"), "   BARRA = NUMBUS(ABS(IB))",
-              "   MAQUINA = " + d.lee("MACHID", "MC")]
+        s += ["   REAL :: TIEMPO, DT", "   INTEGER :: BARRA", "   CHARACTER(LEN=%d) :: MAQUINA" % largo,
+              "   TIEMPO = " + d.escalar("TIME"), "   DT = " + d.escalar("DELT"), "   BARRA = " + quien[0],
+              "   MAQUINA = " + quien[1]]
         s += ["   %s = %s" % (n, t) for n, _, t in self.datos]
         s += ["   %s = %s" % (n, d.lee("VAR", lugar[n])) for n in self.mem]
         s.append("   SELECT CASE (ACCION)")
@@ -141,7 +141,7 @@ def valor(mapa, n, acceso_planilla, traduce):
     return x or ("CON", traducir(mapa[n], traduce))
 
 
-def rutinas(d, solo, icon, modelo):
+def rutinas(d, solo, icon, modelo, quien):
     """Avisos y maniobras para el código del usuario. `icon`: primer ICON de los tres que usa LINTRP."""
     modulo = "      USE MODSHR, ONLY: %s\n" if d.nuevo else "%.0s"
     ensayo = lambda t: "" if not solo else """      IF (%s /= 0) THEN
@@ -152,10 +152,10 @@ def rutinas(d, solo, icon, modelo):
     r = """
    SUBROUTINE AVISA(TEXTO)
       CHARACTER(LEN=*), INTENT(IN) :: TEXTO
-      WRITE(DBUF01, '(A,I7,1X,A,A,F9.4,2A)') ' %s en ', NUMBUS(ABS(IB)), TRIM(%s), ' t =', %s, ': ', TEXTO
+      WRITE(DBUF01, '(A,I7,1X,A,A,F9.4,2A)') ' %s en ', %s, TRIM(%s), ' t =', %s, ': ', TEXTO
       CALL REPORTS(%s, DBUF01, 1)
    END SUBROUTINE AVISA
-""" % (modelo, d.lee("MACHID", "MC"), d.escalar("TIME"), d.escalar("IPRT"))
+""" % (modelo, quien[0], quien[1], d.escalar("TIME"), d.escalar("IPRT"))
     maq = """
    SUBROUTINE DISPARA_MAQUINA(NB, ID)
       ! no hace nada si la maquina ya esta fuera de servicio

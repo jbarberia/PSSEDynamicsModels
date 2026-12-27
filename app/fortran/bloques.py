@@ -14,6 +14,10 @@ def acotar(x, p):
 def funcion(c, p, modo, senal, ks):
     nombre = ("NW" if c.limitado else "") + c.bloque.funcion + "_MODE%d" % modo
     args = [p[a] for a in ARGUMENTOS[c.tipo]]
+    if c.tipo == "INTEGRADOR":           # con T <= 2 DELT las funciones de PSSE dejan pasar la entrada sin integrar: se usa T = 1
+        args = ["1.0"]
+        if modo > 1:
+            senal = "%s / %s" % (F(senal), F(p["T"]))
     if c.limitado:
         args += [p["VMAX"], p["VMIN"]]
     args += [senal] + ks + (["IERR"] if modo == 1 else [])

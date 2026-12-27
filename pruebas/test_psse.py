@@ -36,7 +36,7 @@ def test_medidas():
 def test_escalon_contra_el_estandar_en_las_dos_versiones():
     v = Ventana()
     d = modelos.sexs()
-    d.barra = "4021"                       # la prueba usa siempre su propio caso, no la barra del .dyr
+    d.lugar["BARRA"] = "4021"                       # la prueba usa siempre su propio caso, no la barra del .dyr
     p = v.agregar(d)
     q = p.pruebas
     q.ensayo.setCurrentIndex(q.ensayo.findData("vref"))
@@ -111,5 +111,23 @@ def test_rele_avisa_y_no_maniobra_si_esta_solo():
     q.solo.setChecked(False)
     assert corre(p), q.estado.text()
     assert abs(q.corridas[0][1]["POWR"][-1]) < 1e-3 and "haria" not in q.estado.text()
+    p.historial.marcar_guardado()
+    v.close()
+
+
+@psse
+def test_clase_con_equipo_y_acompanante():
+    """Una protección de una línea de cc: la red lleva la línea y el panel compila también un modelo para ella."""
+    v = Ventana()
+    p = v.muestra("PDC2")
+    p.doc.con[0].valor = "0.9"
+    p.regenerar()
+    q = p.pruebas
+    q.ensayo.setCurrentIndex(q.ensayo.findData("falla"))
+    assert corre(p), q.estado.text()
+    d = q.corridas[0][1]
+    assert not q.corridas[0][2] and "actua por subtension" in q.estado.text()
+    assert min(d["V_BARRA3"]) < 0.8 < d["V_BARRA3"][0] and any(k.startswith("MOD_VAR") for k in d)
+    assert [g for g in q.graficos] and "RELE" in " ".join(q.senales.item(i).text() for i in range(q.senales.count()))
     p.historial.marcar_guardado()
     v.close()

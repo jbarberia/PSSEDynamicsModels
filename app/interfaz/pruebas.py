@@ -11,14 +11,33 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLa
                              QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from .. import ensayo as E
+from ..catalogo import CLASES, EQUIPOS
+from ..ensayo import caso
+from ..ensayo.modelo import DE_MAQUINA, preparar, reserva
 from .codigo import Codigo
 from .graficos import SERIES, Grafico
 
-NOMBRES = {"ETRM": "Tensión en bornes (pu)", "EFD": "Tensión de campo EFD (pu)", "PMEC": "Potencia mecánica (pu)",
+NOMBRES = {"ETRM": "Tensión en bornes (pu)", "EFD": "Tensión de campo EFD (pu)", "PMEC_LP": "Potencia mecánica, baja presión (pu)",
+           "PMEC": "Potencia mecánica (pu)",
            "SPD": "Desvío de velocidad (pu)", "POWR": "Potencia activa (pu, 100 MVA)", "VARS": "Potencia reactiva (pu, 100 MVA)",
-           "VOTH": "Señal del estabilizador (pu)", "VUEL": "Limitador de subexcitación (pu)", "VOEL": "Limitador de sobreexcitación (pu)"}
-TIPO = {"EXC": "EXC", "GOV": "GOV", "STAB": "STAB", "UEL": "MINXL", "OEL": "MAXXL", "REL": "REL"}
-PRINCIPAL = {"EXC": ("ETRM", "EFD"), "GOV": ("PMEC", "SPD"), "STAB": ("VOTH", "POWR"), "UEL": ("VUEL", "VARS"), "OEL": ("VOEL", "EFD"), "REL": ("ETRM", "POWR")}
+           "VOTH": "Señal del estabilizador (pu)", "VUEL": "Limitador de subexcitación (pu)", "VOEL": "Limitador de sobreexcitación (pu)",
+           "V_BARRA3": "Tensión en la barra 3 (pu)", "V_BARRA4": "Tensión en la barra 4 (pu)", "F_BARRA3": "Desvío de frecuencia en la barra 3 (pu)",
+           "P_RAMA34": "Potencia activa 3-4 (MW)", "Q_RAMA34": "Potencia reactiva 3-4 (Mvar)", "P_RAMA13": "Potencia activa 1-3 (MW)",
+           "Q_RAMA13": "Potencia reactiva 1-3 (Mvar)", "V_EQUIPO": "Tensión del equipo (pu)", "P_EQUIPO": "Potencia activa del equipo (pu, 100 MVA)",
+           "Q_EQUIPO": "Potencia reactiva del equipo (pu, 100 MVA)"}
+_PRINCIPAL = {"EXC": ("ETRM", "EFD"), "GOV": ("PMEC", "SPD"), "STAB": ("VOTH", "POWR"), "UEL": ("VUEL", "VARS"), "OEL": ("VOEL", "EFD"), "REL": ("ETRM", "POWR"),
+              "COMP": ("ETRM", "EFD"), "LCFB": ("PMEC", "POWR"), "GEN": ("SPD", "POWR"), "XGOV": ("PMEC", "SPD"), "PMAQ": ("ETRM", "POWR")}
+
+
+def tipo_canal(clase):
+    """Con qué empiezan los canales propios del modelo."""
+    return DE_MAQUINA.get(clase, "MOD")
+
+
+def principal(clase):
+    return _PRINCIPAL.get(clase) or (("P_EQUIPO", "Q_EQUIPO") if CLASES[clase].equipo == "EOL" else ("V_BARRA3", "P_RAMA34"))
+
+
 FORMAS = (("escalon", "Escalón", ""), ("rampa", "Rampa", "Duración de la rampa (s)"), ("pulso", "Pulso", "Duración del pulso (s)"),
           ("seno", "Senoidal", "Frecuencia (Hz)"))
 COMPILADOR = os.path.join(os.path.dirname(E.AQUI), "fortran", "compilar.py")
@@ -51,7 +70,7 @@ class Pruebas(QWidget):
         self.rotulo_par = QLabel()
         for k, t, _ in FORMAS:
             self.forma.addItem(t, k)
-        self.solo = QCheckBox("Modelo solo: la máquina no se entera")
+        self.solo = QCheckBox("Modelo solo: la red no se entera")
         self.solo.setChecked(True)
         self.otra = QCheckBox("Correr también en la otra versión")
         self.superponer = QCheckBox("Superponer la corrida anterior")
@@ -79,7 +98,8 @@ class Pruebas(QWidget):
             f.addRow(t, w)
         f.addRow(self.otra)
         f.addRow(self.superponer)
-        f.addRow(QLabel("Comparar con otro modelo (registro .dyr, barra 1):"))
+        self.rotulo_otro = QLabel()
+        f.addRow(self.rotulo_otro)
         f.addRow(self.estandar)
         f.addRow(self.boton)
         f.addRow(self.estado)
@@ -131,6 +151,11 @@ class Pruebas(QWidget):
             for k, e in E.ENSAYOS.items():
                 if c in e.clases:
                     self.ensayo.addItem(e.titulo, k)
+            q = CLASES[c].equipo
+            v = {"BARRA": "1"} if c in DE_MAQUINA else caso.lugar(q)
+            campos = EQUIPOS[q].campos
+            self.rotulo_otro.setText("Comparar con otro modelo (registro .dyr, %s):" % (
+                "nombre EQUIPO" if "NOMBRE" in campos else "instancia 1" if "INSTANCIA" in campos else "barra %s" % v["BARRA"]))
         self._opciones()
         self.otra.setText("Correr también en PSSE %d" % (34 if self.pagina.doc.psse == 36 else 36))
 
@@ -144,7 +169,7 @@ class Pruebas(QWidget):
         op = [("Señal %s" % t, "senal:%d" % n) for n, (t, i) in sorted(
             enumerate(r.senales, 1), key=lambda x: tipos.get(x[1][1]) not in ("ENTRADA", "REFERENCIA"))]        # primero las entradas
         scopes = {i for i, t in tipos.items() if t == "SCOPE"}      # se vuelven a calcular: no se perturban
-        op += [("VAR %s" % n, "var:%d" % k) for k, n in enumerate(doc.orden_var) if n not in scopes and not n.endswith(".ULTIMO")]
+        op += [("VAR %s" % n, "var:%d" % k) for k, n in enumerate(doc.orden_var, len(reserva(doc.clase))) if n not in scopes and not n.endswith(".ULTIMO")]
         op += [("CON %s" % f.nombre, "con:%d" % k) for k, f in enumerate(doc.con)]
         if op != [(self.que.itemText(i), self.que.itemData(i)) for i in range(self.que.count())]:
             antes = self.que.currentText()
@@ -246,7 +271,7 @@ class Pruebas(QWidget):
         otro = self.estandar.toPlainText().strip() if prueba is None else ""
         self.nuevo_blanco = self.que.currentData() if prueba else None
         fijos = self.vars, self.ests, self.sens
-        self.vars, self.ests = list(doc.orden_var), [i for i, _, _ in doc.estados()]
+        self.vars, self.ests = reserva(doc.clase) + list(doc.orden_var), [i for i, _, _ in doc.estados()]
         self.sens, self.finales = [t for t, _ in self.pagina.resultado.senales] if prueba else [], self.pagina.resultado.finales
         self.otros_canales = fijos != (self.vars, self.ests, self.sens)
         if otro and not otro.endswith("/"):
@@ -255,23 +280,29 @@ class Pruebas(QWidget):
         versiones = [doc.psse] + ([70 - doc.psse] if self.otra.isChecked() else [])
         self.cola, self.nuevas = [], []
         self.t0 = 0.0 if self.ensayo.currentData() in ("vacio", "aislado") else 1.0
-        acompana = E.ACOMPANAN[doc.clase]
+        pre = preparar(doc)
+        self.notas = pre.notas
+        if pre.equipo:
+            extra = dict(extra, tipo=doc.clase, modelo=doc.nombre, equipo=pre.equipo)
         for v in versiones:
-            r = generar(doc, v, prueba)
-            clave = (v, hashlib.md5(r.codigo.encode()).hexdigest()[:10])
+            r = generar(pre.doc, v, prueba, pre.lugar)
+            otros = [generar(q, v, lugar=pre.lugar) for q in pre.otros]          # los demás modelos que necesita el equipo
+            codigo = "\n".join(x.codigo for x in [r] + otros)
+            clave = (v, hashlib.md5(codigo.encode()).hexdigest()[:10])
             dll = self.dlls.get(clave)
             if not dll:
                 dll = os.path.join(d, "u%d_%s" % clave, "%s.dll" % doc.nombre.lower())
                 os.makedirs(os.path.dirname(dll), exist_ok=True)
                 f90 = os.path.join(os.path.dirname(dll), doc.nombre + ".f90")
-                self._escribe(f90, r.codigo)
+                self._escribe(f90, codigo)
                 self.cola.append(("Compilando para PSSE %d…" % v, sys.executable, [COMPILADOR, str(v), dll, f90],
                                   lambda rc, dll=dll, clave=clave: self._compilado(rc, clave, dll)))
-            # el registro propio va siempre a la barra 1, que es la del caso de prueba
-            propio = r.dyr.split(None, 3)
-            self._una("%s, PSSE %d" % (doc.nombre, v), v, dll, acompana + "1 'USRMDL' '1' " + propio[3], dict(datos, **extra), "m%d" % v)
+            fijos = pre.fijos + "".join(x.dyr for x in otros)
+            self._una("%s, PSSE %d" % (doc.nombre, v), v, dll, fijos, r.dyr, dict(datos, **extra), "m%d" % v)
+            if otro and v == doc.psse:
+                compara = "Comparación, PSSE %d" % v, v, dll if otros else "-", fijos, otro + "\n", dict(datos, **dict(extra, modelo="-") if pre.equipo else {}), "c%d" % v
         if otro:
-            self._una("Comparación, PSSE %d" % doc.psse, doc.psse, "-", acompana + otro + "\n", datos, "c%d" % doc.psse)
+            self._una(*compara)
         self.boton.setText("Detener")
         self.registro.setEnabled(False)
         self._sigue()
@@ -281,9 +312,13 @@ class Pruebas(QWidget):
         with open(ruta, "w", encoding="ascii", errors="replace") as f:
             f.write(t)
 
-    def _una(self, titulo, v, dll, dyr, datos, sal):
+    def _una(self, titulo, v, dll, fijos, dyr, datos, sal):
         sal = os.path.join(self.dir, sal)
-        self._escribe(sal + "_modelo.dyr", dyr)
+        if "equipo" in datos:              # el modelo que se prueba va aparte
+            self._escribe(sal + "_modelo.dyr", fijos)
+            self._escribe(sal + "_modelo.dyr.prop", dyr)
+        else:
+            self._escribe(sal + "_modelo.dyr", fijos + dyr)
         for x in (".csv", ".log", ".out"):
             if os.path.exists(sal + x):
                 os.remove(sal + x)
@@ -343,6 +378,7 @@ class Pruebas(QWidget):
             return self._fin("%s: no corrió. %s" % (titulo, next((x for x in ult if "ERROR" in x), ult[-1] if ult else "")), False)
         propio = re.compile(r"\s*%s en +\d+ " % re.escape(self.pagina.doc.nombre))
         avisos = list(dict.fromkeys(x.strip() for x in self.log.splitlines() if propio.match(x)))
+        avisos += [x.split("ERROR ")[1].strip().capitalize() for x in self.salida.splitlines() if "ERROR el arranque" in x]
         self.nuevas.append((titulo, E.leer(sal + ".csv"), rc == 3, avisos))
         self._sigue()
 
@@ -360,11 +396,11 @@ class Pruebas(QWidget):
             self.anterior = ("Corrida anterior",) + tuple(self.corridas[0][1:])
             if self.otros_canales:         # cambió el modelo o el ensayo: sólo se puede comparar lo de la máquina
                 self.anterior = (self.anterior[0], {k: y for k, y in self.anterior[1].items()
-                                                    if not k.startswith(TIPO[self.clase] + "_")}) + self.anterior[2:]
+                                                    if not k.startswith(tipo_canal(self.clase) + "_")}) + self.anterior[2:]
         self.corridas, self.blanco = self.nuevas, self.nuevo_blanco
         self._lista()
         self.dibujar()
-        t = []
+        t = list(self.notas)
         for n, datos, mala, avisos in self.corridas:
             t.append("<b>%s</b>: %s" % (n, "<span style='color:#c62828'>condiciones iniciales sospechosas</span>" if mala
                                         else "corrió bien"))
@@ -377,16 +413,16 @@ class Pruebas(QWidget):
                     c = self._canal(len(self.vars) + n - 1)
                     if n and c in datos:
                         t.append(self._respuesta(self.nombre(c).replace(" (señal)", ""), datos["time"], datos[c]))
-            s = next((c for c in datos if c.startswith(PRINCIPAL[self.clase][0])), None)
+            s = next((c for c in datos if c.startswith(principal(self.clase)[0])), None)
             if s and self.ensayo.currentData() in ("vref", "gref", "vacio", "aislado"):
-                t.append(self._respuesta(NOMBRES[PRINCIPAL[self.clase][0]].split(" (")[0], datos["time"], datos[s]))
+                t.append(self._respuesta(NOMBRES[principal(self.clase)[0]].split(" (")[0], datos["time"], datos[s]))
             elif self.ensayo.currentData() == "flat":
                 k, dv = max(((c, max(y) - min(y)) for c, y in datos.items() if c != "time"), key=lambda q: q[1])
                 t.append("Mayor movimiento: %.2g en %s" % (dv, self.nombre(k)))
         self._fin("<br>".join(t), True)
 
     def _canal(self, n, que="VAR"):
-        return "%s_%s%d" % (TIPO[self.clase], que, n)
+        return "%s_%s%d" % (tipo_canal(self.clase), que, n)
 
     def _respuesta(self, nombre, t, y):
         m = E.medidas(t, y, self.t0)
@@ -399,21 +435,21 @@ class Pruebas(QWidget):
 
     def _preferidas(self, canales):
         """Lo que se muestra de entrada."""
-        r = {c for c in canales if c.startswith(PRINCIPAL[self.clase])} if not self.blanco or not self.solo.isChecked() else set()
+        r = {c for c in canales if c.startswith(principal(self.clase))} if not self.blanco or not self.solo.isChecked() else set()
         if self.blanco:
             que, n = self.blanco.split(":")
             r |= {self._canal(len(self.vars) + k - 1) for k in self.finales if k}
             r |= {self._canal(len(self.vars) + int(n) - 1 if que == "senal" else int(n))} if que != "con" else set()
-        r |= {self._canal(k) for k, n in enumerate(self.vars) if "." in n and not n.endswith(".ULTIMO")} if self.clase == "REL" else set()
+        r |= {self._canal(k) for k, n in enumerate(self.vars) if "." in n and not n.endswith(".ULTIMO")} if CLASES[self.clase].modo in ("rele", "principal") else set()
         return r & set(canales) or set(canales[:1])
 
     def nombre(self, canal):
         """Nombre visible de un canal: los VAR y STATE llevan el del componente. Sin nombre, es interno del ensayo."""
-        n = canal[len(TIPO[self.clase]) + 4:]
-        if canal.startswith(TIPO[self.clase] + "_VAR") and n.isdigit() and int(n) >= len(self.vars) and self.sens:
+        n = canal[len(tipo_canal(self.clase)) + 4:]
+        if canal.startswith(tipo_canal(self.clase) + "_VAR") and n.isdigit() and int(n) >= len(self.vars) and self.sens:
             n = int(n) - len(self.vars)
             return self.sens[n] + " (señal)" if n < len(self.sens) else ""
-        for pre, lista in ((TIPO[self.clase] + "_VAR", self.vars), (TIPO[self.clase] + "_STATE", self.ests)):
+        for pre, lista in ((tipo_canal(self.clase) + "_VAR", self.vars), (tipo_canal(self.clase) + "_STATE", self.ests)):
             if canal.startswith(pre) and canal[len(pre):].isdigit() and int(canal[len(pre):]) < len(lista):
                 i = lista[int(canal[len(pre):])]
                 return "%s (%s)" % (i, "VAR" if pre.endswith("VAR") else "STATE")
@@ -450,7 +486,7 @@ class Pruebas(QWidget):
             c = it.data(Qt.UserRole)
             if it.checkState() == Qt.Checked:
                 # el modelo de comparación puede tener otros VAR y STATE: ahí sólo valen los canales de la máquina
-                propios = c.startswith(TIPO[self.clase] + "_")
+                propios = c.startswith(tipo_canal(self.clase) + "_")
                 usan = [(k, x) for k, x in enumerate(cs) if c in x[1] and not (propios and x[0].startswith("Comparación"))]
                 g = Grafico(it.text(), [(x[0], x[1]["time"], x[1][c]) for _, x in usan])
                 g.cursor.connect(self._cursor)

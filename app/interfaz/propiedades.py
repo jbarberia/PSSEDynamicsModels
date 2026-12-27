@@ -5,7 +5,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from ..catalogo import CLASES, ENTRADAS, SALIDAS, lista
+from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, NOTAS, SALIDAS, de_clase, lista
 from ..nucleo import ErrorExpresion, FilaCon, traducir
 from ..nucleo.expresiones import constante, nombres_param, puntos
 from ..fortran.propio import RESERVADOS
@@ -17,6 +17,14 @@ NOMBRES = {"SI": "Sí", "NO": "No", "E*SE": "E · SE(E)", "SE": "SE(E)", "CUADRA
            "EXTRAPOLA": "Sigue con la pendiente del último tramo", "AUTO": "Lo que corresponde: MODE 3, o T-ENTRY en un relé",
            "MODE2": "MODE 2: derivadas, con la red resuelta (sin maniobras)", "MODE3": "MODE 3: salidas, antes de resolver la red",
            "TENTRY": "T-ENTRY: apenas resuelta la red (relés)"}
+PROPIOS = {                                # textos que dependen del bloque
+    "ENTRADA": {"AUTO": "Lo que corresponde a la señal", "MIDE": "Se toma el valor de PSSE",
+                "DESPEJA": "Se despeja del diagrama y se escribe en PSSE"},
+    "SALIDA": {"AUTO": "Lo que corresponde a la señal", "PSSE": "Se parte del valor de PSSE y se despeja hacia atrás",
+               "DIAGRAMA": "Sale del diagrama"},
+    "BARRA": {"TENSION": "Tensión (pu)", "FRECUENCIA": "Desvío de frecuencia (pu)", "ANGULO": "Ángulo (grados)"},
+    "RAMA": {"P": "Potencia activa (MW)", "Q": "Potencia reactiva (Mvar)", "S": "Potencia aparente (MVA)", "I": "Corriente (pu)",
+             "R": "Resistencia aparente (pu)", "X": "Reactancia aparente (pu)"}}
 AYUDA_CODIGO = {
     "CALCULO": "Da las salidas a partir de las entradas, las memorias y los datos. Corre en MODE 2 y MODE 3.",
     "INICIO": "Una sola vez, en MODE 1. Poner acá el valor inicial de las memorias.",
@@ -138,8 +146,13 @@ class Propiedades(QDialog):
                 w = QComboBox()
                 des = {"ENTRADA": ENTRADAS, "SALIDA": SALIDAS}.get(self.c.tipo, {})
                 ops = p.opciones if p.clase == "opcion" else [x.nombre for x in doc.icon]
+                if p.nombre == "SENAL" and de_clase(self.c.tipo, doc.clase):         # sólo las de la clase del modelo
+                    ops = de_clase(self.c.tipo, doc.clase)
+                    ops += [] if v in ops else [v]
+                    if v not in de_clase(self.c.tipo, doc.clase):
+                        des = dict(des, **{v: des[v]._replace(descripcion=des[v].descripcion + " — no corresponde a esta clase")})
                 for o in ops:
-                    w.addItem("%s: %s" % (o, des[o].descripcion) if o in des else NOMBRES.get(o, o), o)
+                    w.addItem("%s: %s" % (o, des[o].descripcion) if o in des else PROPIOS.get(self.c.tipo, {}).get(o) or NOMBRES.get(o, o), o)
                 w.setCurrentIndex(w.findData(v))
                 w.currentIndexChanged.connect(self._mira)
                 if p.clase == "icon" and not doc.icon:
@@ -311,14 +324,29 @@ class DatosModelo(QDialog):
         self.nombre, self.descripcion = QLineEdit(doc.nombre), QLineEdit(doc.descripcion)
         self.nombre.setMaxLength(16)
         self.clase = QComboBox()
+        self.clase.setMaxVisibleItems(30)
+        grupo = None
         for k, c in CLASES.items():
-            self.clase.addItem("%s (IC=%d)" % (c.descripcion, c.ic), k)
+            if c.grupo != grupo:                   # título, no se puede elegir
+                grupo = c.grupo
+                self.clase.addItem(grupo.upper())
+                i = self.clase.model().item(self.clase.count() - 1)
+                i.setFlags(Qt.NoItemFlags)
+            self.clase.addItem("   %s (IC=%d)" % (c.descripcion, c.ic), k)
         self.clase.setCurrentIndex(self.clase.findData(doc.clase))
-        self.barra, self.maquina = QLineEdit(doc.barra), QLineEdit(doc.maquina)
-        for t, w in (("Nombre de la subrutina", self.nombre), ("Descripción", self.descripcion), ("Clase", self.clase),
-                     ("Barra (para el .dyr)", self.barra), ("Máquina (para el .dyr)", self.maquina)):
+        for t, w in (("Nombre de la subrutina", self.nombre), ("Descripción", self.descripcion), ("Clase", self.clase)):
             f.addRow(t, w)
+        self.aviso = QLabel()
+        self.aviso.setWordWrap(True)
+        self.aviso.setStyleSheet("color:#8a5a00")
+        f.addRow(self.aviso)
+        f.addRow(QLabel("Dónde se conecta (para el .dyr):"))
+        self.campos, self.rotulos = {}, {}
+        for k, c in CAMPOS.items():
+            self.campos[k], self.rotulos[k] = QLineEdit(doc.lugar[k]), QLabel(c.titulo)
+            f.addRow(self.rotulos[k], self.campos[k])
         self.nota = QLabel()
+        self.nota.setWordWrap(True)
         f.addRow(self.nota)
         b = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         b.button(QDialogButtonBox.Ok).setText("Aceptar")
@@ -326,16 +354,44 @@ class DatosModelo(QDialog):
         b.accepted.connect(self.accept)
         b.rejected.connect(self.reject)
         f.addRow(b)
+        self.clase.currentIndexChanged.connect(self._mira)
+        self._mira()
+
+    def _usados(self):
+        return EQUIPOS[CLASES[self.clase.currentData()].equipo].campos
+
+    def _mira(self, *_):
+        """Muestra sólo los datos que lleva el registro de esa clase."""
+        for k in self.campos:
+            for w in (self.campos[k], self.rotulos[k]):
+                w.setVisible(k in self._usados())
+        t = NOTAS.get(self.clase.currentData(), "")
+        self.aviso.setText(t)
+        self.aviso.setVisible(bool(t))
+        self.adjustSize()
+
+    @staticmethod
+    def _mal(k, v):
+        """Qué tiene de malo ese valor, o nada."""
+        c = CAMPOS[k]
+        if c.clase == "barra":
+            return "" if re.match(r"[1-9]\d{0,5}\Z", v) else "%s: es un número, de 1 a 999999" % c.titulo
+        if c.clase == "id":
+            return "" if re.match(r"[A-Za-z0-9]{1,2}\Z", v) else "%s: son uno o dos caracteres" % c.titulo
+        if c.clase == "nombre":
+            return "" if re.match(r"[^'\"/]{1,12}\Z", v) else "%s: son de 1 a 12 caracteres, sin comillas ni barras" % c.titulo
+        a, z = (int(x) for x in c.clase.split()[1::2])
+        return "" if v.isdigit() and a <= int(v) <= z else "%s: va %s" % (c.titulo.split(" (")[0], c.clase)
 
     def accept(self):
         n = self.nombre.text().strip().upper()
-        if not re.match(r"[A-Z][A-Z0-9_]*\Z", n):
-            self.nota.setText("<b style='color:#c62828'>El nombre lleva letras, números y _, y empieza con letra</b>")
-            return
-        if not re.match(r"\d{1,6}\Z", self.barra.text().strip()) or not re.match(r"\w{1,2}\Z", self.maquina.text().strip()):
-            self.nota.setText("<b style='color:#c62828'>La barra es un número y la máquina, uno o dos caracteres</b>")
+        mal = "" if re.match(r"[A-Z][A-Z0-9_]*\Z", n) else "El nombre lleva letras, números y _, y empieza con letra"
+        v = {k: self.campos[k].text().strip() for k in self._usados()}
+        mal = mal or next((m for m in (self._mal(k, x) for k, x in v.items()) if m), "")
+        if mal:
+            self.nota.setText("<b style='color:#c62828'>%s</b>" % mal)
             return
         d = self.doc
         d.nombre, d.descripcion, d.clase = n, self.descripcion.text().strip(), self.clase.currentData()
-        d.barra, d.maquina = self.barra.text().strip(), self.maquina.text().strip()
+        d.lugar.update(v)
         super().accept()

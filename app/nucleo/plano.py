@@ -13,7 +13,7 @@ LEJOS = 100000
 def aplanar(doc):
     p = Plano(Documento(doc.nombre, doc.clase), {}, [])
     d = p.doc
-    d.descripcion, d.barra, d.maquina, d.psse = doc.descripcion, doc.barra, doc.maquina, doc.psse
+    d.descripcion, d.lugar, d.psse = doc.descripcion, dict(doc.lugar), doc.psse
     d.con, d.icon, d.orden_var = doc.con, doc.icon, doc.orden_var
     _volcar(p, doc, "", None, None, (), [0])
     return p

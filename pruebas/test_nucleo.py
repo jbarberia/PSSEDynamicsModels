@@ -24,7 +24,7 @@ def test_guardar_y_abrir(hacer, tmp_path):
 
 
 def test_todos_los_bloques_tienen_prueba():
-    ds = [f() for f in (modelos.uno_de_cada, modelos.avr_con_lazo, modelos.propio, modelos.en_bloque)]
+    ds = [f() for f in (modelos.uno_de_cada, modelos.avr_con_lazo, modelos.propio, modelos.en_bloque, modelos.con_mediciones)]
     ds += [d.bloques.interior(n) for d in ds for n in d.bloques]
     usados = {c.tipo for d in ds for c in d.componentes.values() if not c.definido}
     assert usados == set(BLOQUES)

@@ -3,7 +3,9 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont, QKeySequence
 from PyQt5.QtWidgets import QAction, QApplication, QFileDialog, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QTabBar, QTabWidget, QTableWidget
 
+from ..catalogo import CLASES
 from ..nucleo import Documento
+from ..plantillas import nombre, plantilla
 from .lienzo import Master
 from .pagina import Pagina, PaginaBloque
 
@@ -51,6 +53,12 @@ class Ventana(QMainWindow):
         b = self.menuBar()
         m = b.addMenu("&Archivo")
         nuevo = accion(m, "Nuevo modelo", lambda: self.nuevo(), "Ctrl+N")
+        grupos = {}
+        clases = m.addMenu("Nuevo modelo de muestra")
+        for k, c in CLASES.items():
+            if c.grupo not in grupos:
+                grupos[c.grupo] = clases.addMenu(c.grupo)
+            accion(grupos[c.grupo], "%s (IC=%d)" % (c.descripcion, c.ic), lambda _=False, k=k: self.muestra(k))
         abrir = accion(m, "Abrir…", lambda: self.abrir(), "Ctrl+O")
         guardar = accion(m, "Guardar", lambda: self._pag("guardar"), "Ctrl+S")
         accion(m, "Guardar como…", lambda: self._pag("guardar", True), "Ctrl+Shift+S")
@@ -202,6 +210,12 @@ class Ventana(QMainWindow):
         while "MODELO%d" % n in hay:
             n += 1
         return self.agregar(Documento("MODELO%d" % n))
+
+    def muestra(self, clase):
+        """Modelo chico de esa clase, para partir de ahí."""
+        hay = {p.doc.nombre for p in self.paginas}
+        base = nombre(clase)
+        return self.agregar(plantilla(clase, next(x for x in [base] + ["%s%d" % (base, n) for n in range(2, 999)] if x not in hay)))
 
     def agregar(self, doc, ruta=None):
         p = Pagina(doc, ruta)

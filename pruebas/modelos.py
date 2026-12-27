@@ -297,3 +297,23 @@ def gov_en_bloque(nombre="GOVBLOQ"):
     b = convertir(d, {"VALVULA"}, "ORDEN1")
     convertir(d, {"SUM1", b.id}, "MANDO")
     return d
+
+
+def con_mediciones(nombre="MIMED"):
+    """Estabilizador con la frecuencia de otra barra y la potencia de una rama."""
+    d = Documento(nombre, "STAB")
+    d.icon = [FilaIcon("BF", "4021", "Barra"), FilaIcon("DE", "4021", "Desde"), FilaIcon("HA", "4022", "Hasta")]
+    d.con = [FilaCon("KF", "2.0"), FilaCon("KP", "0.0001")]
+    d.agregar("BARRA", 0, 0, "FREC", MAGNITUD="FRECUENCIA", NUMERO="BF")
+    d.agregar("RAMA", 0, 20, "POT", MAGNITUD="P", DESDE="DE", HASTA="HA", CIRCUITO="1")
+    d.agregar("GANANCIA", 14, 0, "G1", K="KF")
+    d.agregar("WASHOUT", 14, 20, "WO", K="KP", T="3.0")
+    d.agregar("SUMADOR", 28, 0, "SUMA", SIGNOS="++")
+    d.agregar("SALIDA", 40, 0, "SALE", SENAL="VOTHSG")
+    unir(d, "FREC", "S", "G1", "E1")
+    unir(d, "POT", "S", "WO", "E1")
+    unir(d, "G1", "S", "SUMA", "E1")
+    unir(d, "WO", "S", "SUMA", "E2", (28, 20))
+    unir(d, "SUMA", "S", "SALE", "E1")
+    d.ordenar_var()
+    return d

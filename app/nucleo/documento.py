@@ -5,7 +5,7 @@ import re
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 
-from ..catalogo import BLOQUES, CLASES, Puerto, definido, lista
+from ..catalogo import BLOQUES, CAMPOS, CLASES, Puerto, de_clase, definido, lista
 from .expresiones import nombres_param, renombrar
 
 FORMATO = 2
@@ -108,7 +108,7 @@ class Documento:
         self.nombre, self.clase = nombre, clase
         self.descripcion = ""
         self.psse = 36
-        self.barra, self.maquina = "1", "1"       # sólo para el registro de ejemplo del .dyr
+        self.lugar = {k: c.defecto for k, c in CAMPOS.items()}        # a qué equipo se conecta, en el registro .dyr
         self.componentes = OrderedDict()
         self.cables = OrderedDict()
         self.con, self.icon = [], []
@@ -152,6 +152,10 @@ class Documento:
             if k not in p:
                 raise ValueError("%s no tiene el parámetro %s" % (tipo, k))
             p[k] = str(v)
+        if tipo in ("ENTRADA", "SALIDA") and "SENAL" not in params:         # que la señal de arranque sirva en esta clase
+            hay = de_clase(tipo, self.clase)
+            if hay and p["SENAL"] not in hay:
+                p["SENAL"] = hay[0]
         c = self.componentes[id] = self._nuevo(id, tipo, int(x), int(y), rot % 4, bool(espejo), dict(p))
         self.ordenar_var()
         return c
@@ -297,6 +301,10 @@ class Documento:
         return [(c.id, i, d) for c in self.plano().componentes.values() for i, d in enumerate(c.bloque.estados)]
 
     @property
+    def modo(self):
+        return "" if self.es_bloque else CLASES[self.clase].modo
+
+    @property
     def ic(self):
         return CLASES[self.clase].ic
 
@@ -418,7 +426,7 @@ class Documento:
     # ---- archivo -----------------------------------------------------------------------------------------------------
     def a_dict(self):
         r = {"formato": FORMATO, "nombre": self.nombre, "clase": self.clase, "descripcion": self.descripcion,
-                "psse": self.psse, "barra": self.barra, "maquina": self.maquina,
+                "psse": self.psse, "lugar": dict(self.lugar),
                 "componentes": [asdict(c) for c in self.componentes.values()],
                 "cables": [{"id": c.id, "puntos": [list(p) for p in c.puntos]} for c in self.cables.values()],
                 "con": [asdict(f) for f in self.con], "icon": [asdict(f) for f in self.icon],
@@ -432,7 +440,8 @@ class Documento:
         if not isinstance(d, dict) or d.get("formato") != FORMATO:
             raise ValueError("El archivo no es un modelo de esta versión del editor")
         o = cls(d["nombre"], d["clase"])
-        o.descripcion, o.barra, o.maquina = d["descripcion"], d["barra"], d["maquina"]
+        o.descripcion = d["descripcion"]
+        o.lugar.update(d.get("lugar") or {"BARRA": d["barra"], "ID": d["maquina"]})          # los primeros archivos tenían sólo barra y máquina
         o.psse = d["psse"]
         o.orden_var = list(d["orden_var"])
         for n, b in d.get("bloques", {}).items():

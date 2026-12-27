@@ -4,8 +4,10 @@ import os
 import sys
 from collections import OrderedDict, namedtuple
 
+from ..catalogo import CLASES
+
 Ensayo = namedtuple("Ensayo", "titulo ayuda amplitud unidad clases")
-TODAS = ("EXC", "GOV", "STAB", "UEL", "OEL", "REL")
+TODAS = tuple(CLASES)
 ENSAYOS = OrderedDict([
     ("senal", Ensayo("Perturbar señal, VAR o CON", "Suma la perturbación a lo elegido desde t = 1 s. Con «modelo solo» las entradas "
                      "quedan en su valor inicial y la salida no va a la máquina", 0.02, "", TODAS)),
@@ -13,13 +15,10 @@ ENSAYOS = OrderedDict([
     ("vacio", Ensayo("Escalón de VREF, en vacío", "Ensayo de PSSE (ESTR): máquina desconectada, escalón en t = 0", 0.05, "pu", ("EXC",))),
     ("gref", Ensayo("Escalón de GREF, en red", "Suma la amplitud a la referencia del gobernador en t = 1 s", 0.002, "pu", ("GOV",))),
     ("aislado", Ensayo("Escalón de carga, máquina aislada", "Ensayo de PSSE (GSTR): arranca al 80 % y suma la amplitud de carga en t = 0", 0.05, "pu", ("GOV",))),
-    ("falla", Ensayo("Falla trifásica en bornes", "Falla franca en t = 1 s; la amplitud es la duración", 0.1, "s", TODAS)),
+    ("falla", Ensayo("Falla trifásica", "Falla franca en t = 1 s, en bornes de la máquina o, si el modelo es de otro equipo, en una "
+                     "barra vecina; la amplitud es la duración", 0.1, "s", TODAS)),
     ("flat", Ensayo("Régimen permanente", "Sin perturbación: nada se tiene que mover", 0.0, "", TODAS)),
 ])
-# modelos que acompañan al que se prueba, según su clase
-ACOMPANAN = {"EXC": "", "GOV": "", "STAB": "1 'SEXS' 1 0.1 10.0 100.0 0.05 0.0 5.0 /\n",
-             "UEL": "1 'SEXS' 1 0.1 10.0 100.0 0.05 0.0 5.0 /\n", "OEL": "1 'SEXS' 1 0.1 10.0 100.0 0.05 0.0 5.0 /\n",
-             "REL": "1 'SEXS' 1 0.1 10.0 100.0 0.05 0.0 5.0 /\n"}
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 

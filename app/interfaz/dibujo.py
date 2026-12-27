@@ -302,7 +302,7 @@ def diagrama(p, doc, redes, elegidos=(), con_error=()):
         if c.tipo == "FORTRAN" and c.params["PASO"].strip():
             donde = c.params["DONDE"]
             if donde == "AUTO":            # adentro de un bloque depende del modelo que lo use
-                donde = "" if doc.es_bloque else "TENTRY" if doc.it == 2 else "MODE3"
+                donde = "" if doc.es_bloque else "TENTRY" if doc.modo == "rele" else "MODE3"
             r = rect(c)
             _texto(p, QRectF(r.left() - 30, r.bottom() + 3, r.width() + 60, 13), "actúa en " + {
                 "TENTRY": "T-ENTRY", "MODE2": "MODE 2", "MODE3": "MODE 3"}.get(donde, "MODE 3 o T-ENTRY"), 10, TENUE)

@@ -34,6 +34,36 @@ Hace falta Python 3.14 con PyQt5. Para compilar y probar: PSSE 36.6, `pssetools`
 
 Los errores salen abajo; con un clic se va al bloque.
 
+## Clases de modelos
+
+Están los 51 tipos de modelo de PSSE 34 y 36, salvo los que se llaman desde CONEC y CONET (IC 0 y 8), que en 36 no existen. La clase se elige en **Datos del
+modelo**, que pide lo que lleva el registro `.dyr` (barra, extremo, nombre de la línea de cc…). **Archivo > Nuevo modelo de muestra** arma uno chico y completo de
+cada clase, para partir de ahí; son diagramas genéricos, no equipos reales.
+
+![Clases](docs/img/clases.png)
+
+| Grupo | Clases (IC) |
+|---|---|
+| Generación | sistema de excitación (4), turbina y gobernador (5), gobernador de máquina compuesta (11), estabilizador (3), limitador de subexcitación (9), limitador de sobreexcitación (10), compensador de tensión (2), control de carga de turbina (23), generador (1) |
+| Eólica y solar | generador o convertidor (101), control eléctrico (102), turbina (mecánico) (103), control de paso (104), aerodinámico (105), ráfaga de viento (106), control auxiliar (107) |
+| Carga y motores | característica de carga (12), máquina de inducción (25) |
+| Compensación y corriente continua | shunt controlado (SVC) (24), FACTS en derivación (STATCOM) (21), línea de cc de dos terminales (18), línea de cc multiterminal (19), línea de cc VSC (20), señal auxiliar de cc o FACTS (17) |
+| Protecciones | relé de línea (14), relé de carga (13), protección de transformador de tres arrollamientos (403), protección de barra (404), protección de máquina (405), protección de cc de dos terminales (406), protección de cc multiterminal (407), protección de cc VSC (408), protección de FACTS (409), protección de shunt controlado (410), protección de máquina de inducción (513) |
+| Dispositivos de rama | dispositivo de rama (301), dispositivo de transformador de dos arrollamientos (302), dispositivo de transformador de tres arrollamientos (303) |
+| Otros | otro de máquina (relés y maniobras) (505), otro de rama (501), otro de transformador de dos arrollamientos (502), otro de transformador de tres arrollamientos (503), otro de barra (504), otro de cc de dos terminales (506), otro de cc multiterminal (507), otro de cc VSC (508), otro de FACTS (509), otro de shunt controlado (510), otro de carga (511), misceláneo, sin equipo (512), otro de máquina de inducción (513) |
+
+- Las ENTRADAS y SALIDAS que se ofrecen son las del equipo de la clase. **Medición de barra** y **Medición de rama** (Master > Señales) leen tensión, frecuencia,
+  ángulo, flujos o impedancia aparente de cualquier barra o rama; los números van en ICON.
+- Generadores, cargas, cc, FACTS y shunts inyectan corriente en cada iteración de la red (T-ENTRY). El diagrama da potencias o corrientes y el código hace el resto.
+- Protecciones y «otros» no tienen salidas: actúan con un bloque Fortran del usuario, que corre en el T-ENTRY una vez por paso.
+- En los modelos de carga (12 y 13) PSSE pide que los caracteres 5 y 6 del nombre sean `BL`.
+
+Lo que conviene saber (medido en las dos versiones):
+
+- **Protección de máquina de inducción:** sale como 513. PSSE lee un modelo 413 pero nunca lo llama.
+- **Generador eólico propio (101):** funciona con un control eléctrico propio, no con REECA1. Un control propio con REGCA1 sí funciona.
+- **Señales entre modelos eólicos:** PSSE 36 no las pone en cero; si ningún modelo escribe, por ejemplo, la velocidad de la turbina, el que la lee recibe cualquier valor.
+
 ## Fortran del usuario
 
 El bloque tiene las entradas, salidas y memorias (cada una es una VAR) que se le pongan, y estas partes, todas opcionales:
@@ -54,8 +84,8 @@ detrás de un `IF (…)`. Se traducen a las rutinas de PSSE que funcionan desde 
 **Dónde actúa** (el diagrama lo muestra debajo del bloque):
 
 - **MODE 3:** con las salidas, antes de resolver la red. Es lo normal en un regulador o gobernador.
-- **T-ENTRY:** apenas resuelta la red, una vez por paso. Es donde actúan los relés; hay que elegir la clase **Relé o protección de máquina** (IC 505, IT 2),
-  la única de máquina en la que PSSE lo admite. El nombre del modelo no puede empezar con T.
+- **T-ENTRY:** apenas resuelta la red, una vez por paso. Es donde actúan los relés; hay que elegir una clase de protección u «otro»
+  (por ejemplo, 505 para una máquina). El nombre del modelo no puede empezar con T.
 - **MODE 2:** con las derivadas, después de resolver la red. No admite maniobras.
 
 `ejemplos/RELE59.json` es un relé de sobretensión con temporizado.
@@ -65,7 +95,8 @@ detrás de un `IF (…)`. Se traducen a las rutinas de PSSE que funcionan desde 
 ## Pruebas del modelo
 
 La pestaña **Pruebas** compila el modelo y lo corre en PSSE sobre una máquina con línea y barra infinita: escalón de VREF o GREF, escalón en vacío (ESTR), carga en
-máquina aislada (GSTR), falla y régimen permanente. Muestra las curvas, el sobrepico y los tiempos. Se puede correr en las dos versiones, superponer la corrida
+máquina aislada (GSTR), falla y régimen permanente. Los modelos de otros equipos usan una red de cuatro barras con ese equipo; los modelos que hagan falta
+para que PSSE corra (el de la línea de cc, por ejemplo) se agregan solos. Muestra las curvas, el sobrepico y los tiempos. Se puede correr en las dos versiones, superponer la corrida
 anterior y comparar con otro modelo pegando su registro `.dyr`.
 
 **Perturbar señal, VAR o CON** suma un escalón, una rampa, un pulso o una senoidal a cualquier señal del diagrama desde t = 1 s, o un escalón a un CON o a una VAR que el modelo
@@ -86,19 +117,22 @@ del modelo sin que la red intervenga. Usa una versión de ensayo del modelo, apa
 
 ## Límites actuales
 
-- Modelos de máquina: excitación, gobernador, estabilizador, limitadores y relés. No hay modelos de red, eólicos, HVDC ni misceláneos.
-- No hay lectura de otra barra. Un bloque guardado en Master se copia al modelo: si después cambia en Master, los modelos que ya lo usan no se enteran.
-- El caso de prueba tiene una sola máquina: sirve para verificar el modelo, no reemplaza la prueba en la red real.
+- FACTS: sólo en derivación. Un modelo de inducción da la potencia que toma la máquina; PSSE conserva la fuente que armó al convertir y el código la descuenta.
+- Dispositivos de rama y transformador (301 a 303): actúan por maniobras, no cambian los parámetros de la rama.
+- Un bloque guardado en Master se copia al modelo: si después cambia en Master, los modelos que ya lo usan no se enteran.
+- El caso de prueba es chico: sirve para verificar el modelo, no reemplaza la prueba en la red real.
 
 ## Para quien toque el código
 
 `app/nucleo` (documento, redes, expresiones), `app/catalogo` (bloques y señales), `app/fortran` (generador), `app/ensayo` (corridas en PSSE), `app/interfaz`.
 
 ```
-py -3.14 -m pytest -q pruebas -m "not psse"   todo lo que no necesita PSSE (30 s): núcleo, código, interfaz y panel
-py -3.14 -m pytest -q pruebas -m psse         cuatro pruebas del panel con PSSE de verdad (2 min)
+py -3.14 -m pytest -q pruebas -m "not psse"   todo lo que no necesita PSSE (30 s): núcleo, código, clases, interfaz y panel
+py -3.14 -m pytest -q pruebas -m psse         las pruebas del panel con PSSE de verdad (2 min)
 py -3.14 pruebas/psse/validar.py       contra SEXS, TGOV1 e IEEET1 (con y sin saturación), en 34 y 36
 py -3.14 pruebas/psse/propios.py       maniobras del Fortran del usuario contra las externas, y versión de ensayo
 py -3.14 pruebas/psse/funciones.py     funciones de transferencia contra cuentas propias (después de validar.py)
+py -3.14 pruebas/psse/clases.py 34     las 51 clases en régimen y con una falla; después con 36, y con `comparar` para enfrentarlas. --solo: versión de ensayo
+py -3.14 pruebas/psse/contraste.py     modelos de muestra contra GENCLS, la carga de PSSE y REGCA1 (después de clases.py 36)
 py -3.14 pruebas/psse/curvas.py        tabla y saturación en todo su rango, con sus inversas (no usa PSSE)
 ```

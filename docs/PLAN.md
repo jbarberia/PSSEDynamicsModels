@@ -94,7 +94,7 @@ Las etapas 2 y 3 dependen de la 1, y son independientes entre sí.
 `.claude/scratchpad/` es temporal y no se versiona. Firmas oficiales de los bloques: `.claude/scratchpad/notas/ELEMBLOCKS_PAGV2.txt` (extracto del manual, no publicar).
 
 ## Fuera de alcance por ahora
-Bloques anidados en páginas, bloques definidos por el usuario, línea de retardo, tablas por puntos y saturación.
+Línea de retardo.
 
 ## Decisiones
 - PSSE de destino: 34 y 36, con selector y 36 por defecto (usuario, 2026-12-27).
@@ -111,3 +111,18 @@ Bloques anidados en páginas, bloques definidos por el usuario, línea de retard
 - Medido en PSSE 34 y 36: las `DIST_…_TRIPAPI` llamadas desde un modelo no hacen nada en 36 y en 34 sólo actúan en MODE 2. `GENTRP`, `LINTRP` y `BSDSCN1`
   en MODE 3 o en el T-ENTRY dan lo mismo que la maniobra externa. El T-ENTRY, en modelos de máquina, sólo se admite con IC 505; con IT 2 se llama una vez por paso.
 - Versión de ensayo: `generar(doc, version, prueba)` agrega ICON, CON y VAR al final; no cambia el código que se exporta.
+
+## Todas las clases del curso (2026-12-27, hecho)
+
+- `catalogo/equipos.py`: argumentos, índices, registro `.dyr` y «en servicio» de cada equipo. `catalogo/senales.py`: señales y las 51 clases, por datos.
+  `fortran/red.py`: inyección a la red. `plantillas.py`: un modelo de muestra por clase. `ensayo/caso.py` y `modelo.py`: red de prueba con cada equipo.
+- `clases.py`: 54 casos (la señal auxiliar, con sus cuatro equipos) en 34 y 36. Quietos en régimen, el arranque no cambia el flujo, cada relé actúa una vez y las dos
+  versiones coinciden. `contraste.py`: generador clásico contra GENCLS 0,23 %; carga contra la de PSSE, igual; convertidor propio contra REGCA1 1,25 %.
+- Medido:
+  - `CURNT` sólo existe en el T-ENTRY. En MODE 1 el T-ENTRY se llama antes que el programa principal.
+  - `ISORCE` va en base del sistema y `ZSORCE` en base de la máquina.
+  - Antes de MODE 2, PSSE repone `ECOMP = ETERM`: un compensador tiene que escribir también ahí.
+  - Con T <= 2 DELT los bloques de ELEMBLOCKS dejan pasar la entrada: el integrador se escribe con T = 1 y la entrada dividida por T.
+  - `FCTSTAT` (36) es verdadero con el FACTS bloqueado; `SWSSTAT`, con el shunt en servicio.
+  - Un registro 413 se lee, pero PSSE llama en su lugar al modelo de protección anterior. Con REECA1, PSSE no toma `ISORCE` de un generador del usuario.
+  - En 36 las variables eólicas que nadie escribe tienen basura, y no hay forma de escribir PAC y QAC de una multiterminal.

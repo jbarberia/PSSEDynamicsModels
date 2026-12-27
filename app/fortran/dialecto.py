@@ -1,16 +1,29 @@
 """Cómo se lee y se escribe cada arreglo de PSSE en 34 (COMON4.INS) y en 36 (USE PSSDM)."""
 import re
 
+ESCALARES = ("SBASE", "DELT", "TIME")
+
 
 def pos(base, n):
     return base if n == 0 else "%s+%d" % (base, n)
 
 
+def _llave(t, i):
+    """Posición después de la llave que cierra la que se abre en i."""
+    n = 0
+    for k in range(i, len(t)):
+        n += (t[k] == "{") - (t[k] == "}")
+        if n == 0:
+            return k + 1
+    raise ValueError(t)
+
+
 class Dialecto:
-    def __init__(self, version):
+    def __init__(self, version, var="MC", guarda=None):
+        """var: índice del equipo en la subrutina. guarda: {campo de identificación: acceso al ICON que lo guarda}"""
         if version not in (34, 36):
             raise ValueError("Versión de PSSE no admitida: %s" % version)
-        self.version, self.nuevo = version, version == 36
+        self.version, self.nuevo, self.var, self.guarda = version, version == 36, var, guarda or {}
 
     # bloque de declaraciones iniciales
     @property
@@ -33,12 +46,23 @@ class Dialecto:
         return self.lee("ICON", pos("M", n))
 
     def senal(self, plantilla):
-        def cambia(m):
-            n = m.group(1)
-            if n == "SBASE":
-                return self.escalar(n)
-            return self.lee(n, "IB" if n == "BSFREQ" else "MC")
-        return re.sub(r"\{(\w+)\}", cambia, plantilla)
+        """{X}: arreglo X con el índice del equipo. {X:i}: con el índice i. {=X:valor} o {=X:valor:i}: lo escribe. {#X}: dato de identificación."""
+        r, i = "", 0
+        while True:
+            k = plantilla.find("{", i)
+            if k < 0:
+                return r + plantilla[i:]
+            f = _llave(plantilla, k)
+            r, x, i = r + plantilla[i:k], plantilla[k + 1:f - 1], f
+            if x[0] == "#":
+                r += self.guarda[x[1:]]
+            elif x[0] == "=":
+                n, v = x[1:].split(":", 1)
+                m = re.search(r":([\w+, ]+)\Z", v)
+                r += self.pone(n, m.group(1) if m else self.var, self.senal(v[:m.start()] if m else v))
+            else:
+                n, _, indice = x.partition(":")
+                r += self.escalar(n) if n in ESCALARES else self.lee(n, indice or self.var)
 
     @property
     def describe(self):
