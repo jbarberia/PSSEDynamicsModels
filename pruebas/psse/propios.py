@@ -12,7 +12,7 @@ from validar import AQUI, PY, RAIZ, corre, lee
 from app.fortran import generar
 import modelos as M
 
-ACCIONES = {"maquina": "BAT_DIST_MACHINE_TRIP,1,'2'", "rama": "psspy.dist_branch_trip(1,2,r\"\"\"2\"\"\")", "barra": "BAT_DIST_BUS_TRIP,3"}
+ACCIONES = {"maquina": "CALL DIST_MACHINE_TRIPAPI(4021, '2', IERR)", "rama": "psspy.dist_branch_trip(4021,300,r\"\"\"2\"\"\")", "barra": "BAT_DIST_BUS_TRIP,70"}
 
 
 def main():
@@ -30,7 +30,7 @@ def main():
     for v in (34, 36):
         fuentes, cambio = [], False
         for d, p in [(d, None) for _, d in reles.values()] + [(sexs, ensayos["solo"])]:
-            r = generar(d, v, p)
+            r = generar(d, v, p, None if p else {"BARRA": "4021"})
             if not r.codigo:
                 sys.exit("%s: %s" % (d.nombre, r.mensajes))
             f = os.path.join(dt, "prop_%s_%d.f90" % (d.nombre, v))

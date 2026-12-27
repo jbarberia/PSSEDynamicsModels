@@ -3,7 +3,7 @@ Lo de adentro se ubica lejos y se une con los puertos por etiquetas, así el res
 from collections import namedtuple
 
 from .documento import Cable, Documento
-from .expresiones import nombres_param, sustituir
+from .expresiones import nombres_param, sustituir, texto_de
 from .redes import Mensaje
 
 Plano = namedtuple("Plano", "doc origen mensajes")      # origen[id del plano] -> componente que se ve en el modelo
@@ -49,7 +49,7 @@ def _volcar(p, src, prefijo, mapa, top, abiertos, cuenta):
                     usa = {v.strip().upper()} - {""} if x.clase == "icon" else nombres_param(x, v)
                     for n in sorted(usa - set(mapa)):
                         p.mensajes.append(Mensaje("error", "%s: «%s» no es un parámetro del bloque %s" % (id, n, src.nombre), yo))
-                    v = mapa.get(v.strip().upper(), v) if x.clase == "icon" else sustituir(v, mapa)
+                    v = mapa.get(v.strip().upper(), v) if x.clase == "icon" else v if texto_de(v) is not None else sustituir(v, mapa)
                 elif x.nombre == "DESCRIPCION":
                     v = "%s: %s" % (inst, v or c.id)
                 elif c.tipo == "ETIQUETA":

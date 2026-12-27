@@ -12,20 +12,30 @@ import unicodedata
 
 from ..catalogo import lista
 from ..nucleo.documento import NOMBRE
-from ..nucleo.expresiones import ErrorExpresion, identificadores, traducir
+from ..nucleo.expresiones import LARGO_TEXTO, ErrorExpresion, identificadores, traducir
 
 PARTES = (("INICIO", 1), ("CALCULO", 2), ("PASO", 3), ("INVERSA", 4))
 DADOS = ("TIEMPO", "DT", "BARRA", "MAQUINA")
 RESERVADOS = {"J", "L", "M", "MC", "LD", "KM", "RS", "IDVX", "IDVT", "ISGX", "IDC", "IDX", "IMC", "MINS", "ACCION", "CON", "ICON", "VAR", "STATE", "TIME", "DELT", "REAL"} | set(DADOS)
 MANIOBRAS = {"DIST_MACHINE_TRIP": ("DISPARA_MAQUINA", 2), "DIST_BRANCH_TRIP": ("ABRE_RAMA", 3), "DIST_BUS_TRIP": ("DESCONECTA_BARRA", 1)}
 RUTINAS = {n for n, _ in MANIOBRAS.values()}
+# rutinas de PSSE que piden tantas barras (enteros) y después un identificador (texto). PSSE no revisa los tipos: con otro da basura
+CON_ID = dict([(n, 1) for n in "LODDT1 LODDT2 LODINT LODNAME LODTYPE MACCHR MACDAT MACDT2 MACIND MACINT MACSTT INDDT1 INDDT2 INDINT FXSDT1 FXSDT2 FXSINT".split()]
+              + [(n, 2) for n in "BRNCUR BRNDAT BRNDT2 BRNFLO BRNINT BRNMSC BRNMVA BRNNAM BRNSTT TRNDAT XFRDAT XFRINT XFRNAM".split()]
+              + [(n, 3) for n in "TR3DAT TR3DT2 TR3INT TR3NAM WNDDAT WNDDT2 WNDINT".split()]
+              + [("DISPARA_MAQUINA", 1), ("ABRE_RAMA", 2), ("DIST_3WIND_TRIPAPI", 3)])
 
 
 def traducir_bat(linea):
-    """Un comando BAT_... de un .idv, o su línea psspy... de un .py, pasa a la rutina que actúa desde adentro de un modelo."""
+    """Un comando BAT_... de un .idv, su línea psspy... de un .py o la llamada a DIST_..._TRIPAPI pasan a la rutina que actúa desde
+    adentro de un modelo. El código de error, si se pide, tiene los mismos valores que el de PSSE."""
+    n = len(re.match(r"(?:'[^']*'|\"[^\"]*\"|[^'\"!])*", linea).group(0))
+    linea, nota = (linea[:n].rstrip(), linea[len(linea[:n].rstrip()):]) if linea[n:n + 1] == "!" else (linea, "")
     m = re.match(r"(?P<antes>[^'!]*?)(?:\bCALL\s+)?\b(?:BAT_|PSSPY\.)(?P<f>\w+?)(?:API)?\s*(?=[,(])(?P<r>.*)\Z", linea, re.I)
-    if not m:
-        return linea
+    d = None if m else re.match(r"(?P<antes>[^'!]*?)(?:\bCALL\s+|\b(?P<x>[A-Z]\w*)\s*=\s*)(?P<f>DIST_(?:MACHINE|BRANCH|BUS)_TRIP)API\s*(?P<r>\(.*\))\s*\Z", linea, re.I)
+    if not (m or d):
+        return linea + nota
+    m = m or d
     f, r = m.group("f").upper(), m.group("r").strip().rstrip("$;").strip()
     if f not in MANIOBRAS:
         raise ErrorExpresion("%s no se puede ejecutar desde un modelo; se admiten %s" % (
@@ -34,9 +44,11 @@ def traducir_bat(linea):
     r = re.sub(r'r?"""(.*?)"""|"(.*?)"', lambda q: "'%s'" % (q.group(1) or q.group(2) or ""), r)
     args = [x.strip() for x in re.findall(r"(?:'[^']*'|[^,'])+", r) if x.strip()]
     nombre, n = MANIOBRAS[f]
-    if len(args) != n:
-        raise ErrorExpresion("%s lleva %d datos: «%s»" % (m.group("f"), n, linea.strip()))
-    return "%sCALL %s(%s)" % (m.group("antes"), nombre, ", ".join(args))
+    if d and d.group("x"):
+        args.append(d.group("x"))
+    if len(args) != n and not (d and len(args) == n + 1):
+        raise ErrorExpresion("%s lleva %d datos%s: «%s»" % (m.group("f"), n, " y el código de error" if d else "", linea.strip()))
+    return "%sCALL %s(%s)%s" % (m.group("antes"), nombre, ", ".join(args), nota)
 
 
 def _ascii(t):
@@ -49,7 +61,8 @@ class Propio:
     def __init__(self, c, planilla, rele=False):
         """planilla(NOMBRE) -> (clase, texto que lo lee) o None"""
         q = c.params
-        self.id, self.errores = c.id, []
+        self.id, self.errores, self.avisos = c.id, [], []
+        self.tipo = {}           # entrada -> ICON o TEXTO, si le llega directo un ICON; las demás son REAL
         self.ent, self.sal, self.mem = (lista(q[n]) for n in ("ENTRADAS", "SALIDAS", "MEMORIAS"))
         self.codigo = {}
         propios = self.ent + self.sal + self.mem
@@ -73,8 +86,10 @@ class Propio:
         self.usa = {p: identificadores(t) for p, t in self.codigo.items()}
         todo = set().union(*self.usa.values())
         for n in sorted(todo):
-            if re.match(r"DIST_\w+API\Z|BAT_", n):
-                self.errores.append("%s no funciona llamada desde un modelo: usar %s, en «Una vez por paso»" % (n, ", ".join(sorted(RUTINAS))))
+            if re.match(r"DIST_\w+API\Z", n):
+                self.avisos.append("%s: PSSE puede no ejecutarla desde adentro de un modelo. Revisar el código de error que devuelve" % n)
+            elif n.startswith("BAT_"):
+                self.errores.append("%s no se entiende: escribirlo entero en una sola línea" % n)
         for p in ("INICIO", "CALCULO", "INVERSA"):
             if self.usa[p] & RUTINAS:
                 self.errores.append("las maniobras van sólo en «Una vez por paso»")
@@ -106,13 +121,47 @@ class Propio:
     def llamada(self, accion, ent, sal):
         return "CALL BLQ_%s(%s)" % (self.id, ", ".join([str(accion)] + ent + sal))
 
+    def llamadas(self):
+        """Problemas de tipo en las llamadas a PSSE: un ICON entero como identificador, una señal como número de barra."""
+        tipo = {n: self.tipo.get(n, "CON") for n in self.ent}
+        tipo.update({n: "CON" for n in self.sal + self.mem + ["TIEMPO", "DT"]}, **{n: c for n, c, _ in self.datos})
+        r = []
+        for p, _ in PARTES:
+            for x in self.codigo[p].splitlines():
+                x = re.match(r"(?:'[^']*'|\"[^\"]*\"|[^'\"!])*", x).group(0)
+                for f, a in re.findall(r"\b([A-Z]\w*)\s*\(((?:'[^']*'|\"[^\"]*\"|[^'\"()])*)\)", x, re.I):
+                    if f.upper() not in CON_ID:
+                        continue
+                    n = CON_ID[f.upper()]
+                    a = [q.strip().upper() for q in re.findall(r"(?:'[^']*'|\"[^\"]*\"|[^,'\"])+", a)]
+                    for q in a[:n]:
+                        if tipo.get(q, "ICON") != "ICON" or q[:1] in "'\"" or re.match(r"\d*\.\d*\Z", q):
+                            r.append("en %s, %s es un número de barra y tiene que ser entero: ponerlo en un ICON" % (f, q))
+                    for q in a[n:n + 1]:
+                        if tipo.get(q, "TEXTO") != "TEXTO" or re.match(r"[\d.]+\Z", q):
+                            r.append("en %s, %s es un identificador y tiene que ser texto: escribir el valor del ICON entre comillas, por ejemplo '1'" % (f, q))
+        return list(dict.fromkeys(r))
+
+    def _logicas(self, texto):
+        """IF (X) con X numérico, que Fortran no admite, pasa a IF (X /= 0)."""
+        numeros = {n: self.tipo.get(n, "CON") for n in self.ent}
+        numeros.update({n: "CON" for n in self.sal + self.mem}, **{n: c for n, c, _ in self.datos})
+
+        def cambia(m):
+            c = numeros.get(m.group(3).upper(), "TEXTO") if m.group(3) else "TEXTO"
+            return m.group(0) if c == "TEXTO" else "%s(%s %s %s)" % (m.group(1), m.group(3), "==" if m.group(2) else "/=", "0" if c == "ICON" else "0.0")
+        return re.sub(r"'[^'\n]*'|\"[^\"\n]*\"|![^\n]*|(\b(?:IF|WHILE)\s*)\(\s*(\.NOT\.\s*)?([A-Z]\w*)\s*\)", cambia, texto, flags=re.I)
+
     def subrutina(self, d, lugar, quien, largo=2):
         """d: dialecto; lugar[memoria] -> texto del índice de su VAR; quien: número e identificador del equipo"""
         s = ["SUBROUTINE BLQ_%s(%s)" % (self.id, ", ".join(["ACCION"] + self.ent + self.sal)), "   IMPLICIT NONE",
              "   INTEGER, INTENT(IN) :: ACCION"]
-        s += ["   REAL, INTENT(INOUT) :: %s" % n for n in self.ent + self.sal]
+        s += ["   %s :: %s" % ({"ICON": "INTEGER, INTENT(IN)", "TEXTO": "CHARACTER(LEN=*), INTENT(IN)"}.get(self.tipo.get(n), "REAL, INTENT(INOUT)"), n)
+              for n in self.ent + self.sal]
         s += ["   REAL :: %s" % n for n in self.mem]
-        s += ["   %s :: %s" % ("INTEGER" if c == "ICON" else "REAL", n) for n, c, _ in self.datos]
+        s += ["   %s :: %s" % ({"ICON": "INTEGER", "TEXTO": "CHARACTER(LEN=%d)" % LARGO_TEXTO}.get(c, "REAL"), n) for n, c, _ in self.datos]
+        if any("IERR" in self.usa[p] for p, _ in PARTES) and "IERR" not in self.ent + self.sal + self.mem + [n for n, _, _ in self.datos]:
+            s.append("   INTEGER :: IERR")
         s += ["   REAL :: TIEMPO, DT", "   INTEGER :: BARRA", "   CHARACTER(LEN=%d) :: MAQUINA" % largo,
               "   TIEMPO = " + d.escalar("TIME"), "   DT = " + d.escalar("DELT"), "   BARRA = " + quien[0],
               "   MAQUINA = " + quien[1]]
@@ -122,7 +171,7 @@ class Propio:
         for p, k in PARTES:
             if p in self.tiene:
                 s += ["   CASE (%d)      ! %s" % (k, p.lower()), "      BLOCK"]
-                s += [("         " + x) if x.strip() else "" for x in self.codigo[p].splitlines()] + ["      END BLOCK"]
+                s += [("         " + x) if x.strip() else "" for x in self._logicas(self.codigo[p]).splitlines()] + ["      END BLOCK"]
         s.append("   END SELECT")
         if self.mem:
             s.append("   IF (ACCION == 1 .OR. ACCION == 3) THEN")
@@ -157,44 +206,51 @@ def rutinas(d, solo, icon, modelo, quien):
    END SUBROUTINE AVISA
 """ % (modelo, quien[0], quien[1], d.escalar("TIME"), d.escalar("IPRT"))
     maq = """
-   SUBROUTINE DISPARA_MAQUINA(NB, ID)
+   SUBROUTINE DISPARA_MAQUINA(NB, ID, CODIGO)
       ! no hace nada si la maquina ya esta fuera de servicio
 """ + modulo % "GENTRP" + """      INTEGER, INTENT(IN) :: NB
       CHARACTER(LEN=*), INTENT(IN) :: ID
+      INTEGER, INTENT(OUT), OPTIONAL :: CODIGO      ! 0 bien, 2 no esta la barra, 3 no esta la maquina, 4 ya estaba afuera
       CHARACTER(LEN=2) :: CK
       INTEGER :: ESTADO, IE
       EXTERNAL MACINT
       CK = ID
       ESTADO = 0
       CALL MACINT(NB, CK, 'STATUS', ESTADO, IE)
+      IF (PRESENT(CODIGO)) CODIGO = MERGE(IE + 1, MERGE(4, 0, IE /= 0 .OR. ESTADO == 0), IE == 1 .OR. IE == 2)
       IF (IE /= 0 .OR. ESTADO == 0) RETURN
 """ + ensayo("disparo de maquina") + """      CALL GENTRP(NB, CK)
    END SUBROUTINE DISPARA_MAQUINA
 
-   SUBROUTINE DESCONECTA_BARRA(NB)
+   SUBROUTINE DESCONECTA_BARRA(NB, CODIGO)
 """ + modulo % "BSDSCN1" + """      INTEGER, INTENT(IN) :: NB
+      INTEGER, INTENT(OUT), OPTIONAL :: CODIGO      ! 0 bien, 2 no esta la barra, 3 ya estaba desconectada
       INTEGER :: IX
       EXTERNAL BSSQNC
       IX = 0
       CALL BSSQNC(NB, IX)
+      IF (PRESENT(CODIGO)) CODIGO = 2
       IF (IX <= 0) RETURN
+      IF (PRESENT(CODIGO)) CODIGO = MERGE(3, 0, %s > 3)
       IF (%s > 3) RETURN
-""" % d.lee("JCODE", "IX") + ensayo("desconexion de barra") + """      CALL BSDSCN1(NB)
+""" % ((d.lee("JCODE", "IX"),) * 2) + ensayo("desconexion de barra") + """      CALL BSDSCN1(NB)
    END SUBROUTINE DESCONECTA_BARRA
 """
     if icon:
         i = icon
         maq += """
-   SUBROUTINE ABRE_RAMA(DESDE, HASTA, ID)
+   SUBROUTINE ABRE_RAMA(DESDE, HASTA, ID, CODIGO)
       ! no hace nada si la rama ya esta abierta. LINTRP lee sus datos de tres ICON seguidos
 """ + modulo % "LINTRP" + """      INTEGER, INTENT(IN) :: DESDE, HASTA
       CHARACTER(LEN=*), INTENT(IN) :: ID
+      INTEGER, INTENT(OUT), OPTIONAL :: CODIGO      ! 0 bien, 2 no esta la barra, 3 no esta la rama, 4 ya estaba abierta
       CHARACTER(LEN=2) :: CK
       INTEGER :: ESTADO, IE
       EXTERNAL BRNINT
       CK = ID
       ESTADO = 0
       CALL BRNINT(DESDE, HASTA, CK, 'STATUS', ESTADO, IE)
+      IF (PRESENT(CODIGO)) CODIGO = MERGE(IE + 1, MERGE(4, 0, IE /= 0 .OR. ESTADO == 0), IE == 1 .OR. IE == 2)
       IF (IE /= 0 .OR. ESTADO == 0) RETURN
 """ + ensayo("apertura de rama") + "      %s\n      %s\n      %s\n" % (
             d.pone("ICON", i(0), "DESDE"), d.pone("ICON", i(1), "HASTA"), d.pone("CHRICN", i(2), "CK")) + """      CALL LINTRP(%s)

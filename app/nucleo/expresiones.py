@@ -21,6 +21,25 @@ def _arbol(texto):
         raise ErrorExpresion("no se entiende «%s»" % texto)
 
 
+LARGO_TEXTO = 12              # el de CHRICN en PSSE 34 y 36
+
+
+def texto_de(v):
+    """Contenido de un texto entre comillas, o None si no lo es."""
+    m = re.fullmatch(r"\s*(?:'([^'\"]*)'|\"([^'\"]*)\")\s*", str(v))
+    return None if not m else m.group(1) if m.group(1) is not None else m.group(2)
+
+
+def valor_icon(v):
+    """Un ICON guarda un entero (int) o un texto entre comillas (str)."""
+    t = texto_de(v)
+    if t is None:
+        return int(str(v).strip())
+    if not t.strip() or len(t) > LARGO_TEXTO or not t.isascii() or not t.isprintable():
+        raise ValueError("el texto va de 1 a %d caracteres, sin acentos ni comillas" % LARGO_TEXTO)
+    return t
+
+
 def nombres_en(texto):
     try:
         return {n.id.upper() for n in ast.walk(_arbol(texto)) if isinstance(n, ast.Name)}

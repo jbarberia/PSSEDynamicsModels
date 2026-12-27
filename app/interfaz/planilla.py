@@ -6,8 +6,10 @@ from PyQt5.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHead
 
 from ..nucleo import FilaCon, FilaIcon
 from ..nucleo.documento import NOMBRE
+from ..nucleo.expresiones import texto_de, valor_icon
 
 GRIS = QColor("#f0f2f5")
+AYUDA_ICON = "Un número entero, o un texto de hasta 12 caracteres. Un texto que es un número va entre comillas: '1' es un identificador, 1 es un entero."
 
 
 class Tabla(QTableWidget):
@@ -57,6 +59,8 @@ class Planilla(QWidget):
         self.tabla.setColumnWidth(2, 110)
         self.tabla.itemChanged.connect(self._cambio)
         self.tabla.pegado.connect(self.pegar)
+        if clase == "ICON":
+            self.tabla.horizontalHeaderItem(2).setToolTip(AYUDA_ICON)
         v = QVBoxLayout(self)
         v.setContentsMargins(8, 6, 8, 6)
         h = QHBoxLayout()
@@ -137,14 +141,29 @@ class Planilla(QWidget):
         if campo == "nombre":
             self._doc().renombrar_fila(x, texto)
         elif campo == "valor":
-            texto = texto.replace(",", ".") if "." not in texto else texto
-            try:
-                float(texto) if self.clase == "CON" else int(texto)
-            except ValueError:
-                raise ValueError("%s: «%s» no es un número%s" % (x.nombre, texto, "" if self.clase == "CON" else " entero"))
-            x.valor = texto
+            x.valor = self._valor(x, texto)
         else:
             setattr(x, campo, texto)
+
+    def _valor(self, x, texto):
+        numero = texto.replace(",", ".") if "." not in texto else texto
+        try:
+            float(numero)
+        except ValueError:
+            if self.clase == "CON" or not texto:
+                raise ValueError("%s: «%s» no es un número%s" % (x.nombre, texto, "" if self.clase == "CON" else " entero ni un texto"))
+            texto = "'%s'" % (texto if texto_de(texto) is None else texto_de(texto))
+            try:
+                valor_icon(texto)
+            except ValueError:
+                raise ValueError("%s: un texto va de 1 a 12 caracteres, sin acentos ni comillas" % x.nombre)
+            return texto
+        if self.clase == "ICON":
+            try:
+                int(numero)
+            except ValueError:
+                raise ValueError("%s: «%s» no es un número entero" % (x.nombre, texto))
+        return numero
 
     def pegar(self, f, c, datos):
         malos = []

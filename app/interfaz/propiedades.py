@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import (QComboBox, QCompleter, QDialog, QDialogButtonBox, Q
 
 from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, NOTAS, SALIDAS, de_clase, lista
 from ..nucleo import ErrorExpresion, FilaCon, traducir
-from ..nucleo.expresiones import constante, nombres_param, puntos
+from ..nucleo.expresiones import constante, nombres_param, puntos, texto_de
 from ..fortran.propio import RESERVADOS
 from .codigo import Codigo
 from .planilla import Tabla
@@ -185,7 +185,7 @@ class Propiedades(QDialog):
             partes.setMinimumHeight(300)
             self.resize(760, 680)
             t = QLabel("Se pueden usar las entradas, salidas y memorias, los CON e ICON por su nombre, y TIEMPO, DT, BARRA y MAQUINA. "
-                       "CALL AVISA('texto') escribe en el registro.")
+                       "CALL AVISA('texto') escribe en el registro. Los comentarios van con !.")
             t.setWordWrap(True)
             f.addRow(t)
         else:
@@ -248,6 +248,8 @@ class Propiedades(QDialog):
         for p in self.c.bloque.parametros:
             if p.clase in ("expresion", "puntos") and self.filas[p.nombre].isEnabled():
                 v = self.valor(p.nombre)
+                if self.c.tipo == "CONSTANTE" and texto_de(v) is not None:
+                    continue
                 try:
                     for x in [y for q in puntos(v) for y in q] if p.clase == "puntos" else [v]:
                         traducir(x, lambda n: "X")

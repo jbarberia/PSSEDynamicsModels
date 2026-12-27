@@ -87,7 +87,9 @@ def test_version_desconocida():
     ({"MEMORIAS": "2X"}, "nombre no válido"), ({"MEMORIAS": "TIEMPO"}, "reservado"), ({"MEMORIAS": "V"}, "repetidos"),
     ({"MEMORIAS": "VMAX, DESDE, HECHO"}, "también es un dato"), ({"SALIDAS": "Y"}, "no da la salida Y"),
     ({"CALCULO": "CALL DISPARA_MAQUINA(1, '1')"}, "sólo en «Una vez por paso»"), ({"PASO": "BAT_FDNS,1"}, "no se puede ejecutar"),
-    ({"PASO": "BAT_DIST_BRANCH_TRIP,1,2"}, "lleva 3 datos"), ({"PASO": "IERR = DIST_BUS_TRIPAPI(1)"}, "no funciona llamada"),
+    ({"PASO": "BAT_DIST_BRANCH_TRIP,1,2"}, "lleva 3 datos"), ({"PASO": "CALL DIST_BUS_TRIPAPI(1, 2, IERR)"}, "lleva 1 datos y el código de error"),
+    ({"PASO": "CALL BAT_DIST_BUS_TRIP"}, "una sola línea"), ({"PASO": "CALL MACDAT(V, '1', 'P', DESDE, IERR)"}, "tiene que ser entero"),
+    ({"PASO": "CALL MACDAT(1, TD, 'P', DESDE, IERR)"}, "tiene que ser texto"),
     ({"MEMORIAS": ", ".join("X%d" % n for n in range(3)), "ENTRADAS": ", ".join("E%d" % n for n in range(21))}, "hasta 20")])
 def test_codigo_propio_malo(cambio, texto):
     d = modelos.rele()
@@ -106,6 +108,12 @@ def test_dato_con_nombre_reservado():
     ("psspy.dist_machine_trip(4021, r\"\"\"1\"\"\")", "CALL DISPARA_MAQUINA(4021, '1')"),
     ("psspy.dist_branch_trip(1,2,\"1\")", "CALL ABRE_RAMA(1, 2, '1')"),
     ("IF (V > 1.0) BAT_DIST_BUS_TRIP,3", "IF (V > 1.0) CALL DESCONECTA_BARRA(3)"),
+    ("CALL DIST_MACHINE_TRIPAPI(NB, ID, IERR)", "CALL DISPARA_MAQUINA(NB, ID, IERR)"),
+    ("   IF (X > 0) call dist_machine_tripapi(1, \"1\", IE)  ! CALL DIST_BUS_TRIPAPI(1, IE)",
+     "   IF (X > 0) CALL DISPARA_MAQUINA(1, '1', IE)  ! CALL DIST_BUS_TRIPAPI(1, IE)"),
+    ("CALL DIST_BRANCH_TRIPAPI(1, 2, 'A!', IE)", "CALL ABRE_RAMA(1, 2, 'A!', IE)"),
+    ("IERR = DIST_BUS_TRIPAPI(1)", "CALL DESCONECTA_BARRA(1, IERR)"),
+    ("BAT_DIST_BUS_TRIP,3 ! abre", "CALL DESCONECTA_BARRA(3) ! abre"), ("! CALL DIST_BUS_TRIPAPI(1, IE)", "! CALL DIST_BUS_TRIPAPI(1, IE)"),
     ("BAT_DIST_BUS_TRIP,BARRA;", "CALL DESCONECTA_BARRA(BARRA)"),
     ("! BAT_DIST_BUS_TRIP,3", "! BAT_DIST_BUS_TRIP,3"), ("X = 1.0", "X = 1.0"),
     ("CALL AVISA('BAT_DIST_BUS_TRIP,3')", "CALL AVISA('BAT_DIST_BUS_TRIP,3')")])

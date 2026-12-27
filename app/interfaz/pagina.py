@@ -290,7 +290,7 @@ class PaginaBloque(QWidget):
         self.historial = Historial(self.doc)
         self.lienzo = Lienzo(self.doc)
         self.con, self.icon = Planilla("CON", lambda: self.doc), Planilla("ICON", lambda: self.doc)
-        for w, t in ((self.con, "Parámetros"), (self.icon, "Parámetros enteros (ICON)")):
+        for w, t in ((self.con, "Parámetros"), (self.icon, "Parámetros ICON (entero o texto)")):
             w.rotular(t)
         datos = QSplitter()
         datos.addWidget(self.con)

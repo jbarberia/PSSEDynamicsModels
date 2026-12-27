@@ -23,7 +23,7 @@ Hace falta Python 3.14 con PyQt5. Para compilar y probar: PSSE 36.6, `pssetools`
 | Parámetros | Doble clic. Se escribe un número, el nombre de un CON (`KA`) o una cuenta (`1/TB`). "Pasar a CON" crea la fila en la planilla |
 | Tabla por puntos | Doble clic y cargar X e Y; pega desde Excel. "Pasar a CON" crea un CON por cada valor |
 | Saturación | SE(E) por dos puntos: cuadrática (la del IEEET1 de PSSE), exponencial o potencia. La salida es E·SE(E) o SE(E) |
-| CON e ICON | Pestaña de abajo. La fila es la posición (J, J+1…). Copia y pega con Excel; al pegar filas completas se reconocen por el nombre |
+| CON e ICON | Pestaña de abajo. La fila es la posición (J, J+1…). Copia y pega con Excel; al pegar filas completas se reconocen por el nombre. Un ICON lleva un entero o un texto de hasta 12 caracteres; `'1'` entre comillas es un identificador, `1` es un entero |
 | VAR | Apoyar un **Scope** sobre un cable. El orden y la descripción se cambian en "VAR y STATE" |
 | Grupos | Ctrl+G agrupa y Ctrl+Mayús+G desagrupa. Alt+clic elige un solo elemento |
 | Bloque propio | Elegir los componentes y **Ctrl+B**: quedan en un bloque con entradas, salidas y parámetros. Clic derecho > "Abrir el bloque" lo muestra en su pestaña; lo que se cambia ahí vale para todas las copias del modelo |
@@ -78,8 +78,13 @@ El bloque tiene las entradas, salidas y memorias (cada una es una VAR) que se le
 
 Se usan por su nombre las entradas, salidas, memorias, CON e ICON, y `TIEMPO`, `DT`, `BARRA` y `MAQUINA`. `CALL AVISA('texto')` escribe en el registro de PSSE.
 
-En "Una vez por paso" se pueden pegar las líneas de un `.py` o `.idv`: `BAT_DIST_MACHINE_TRIP`, `BAT_DIST_BRANCH_TRIP` y `BAT_DIST_BUS_TRIP` (o `psspy.dist_…`), también
-detrás de un `IF (…)`. Se traducen a las rutinas de PSSE que funcionan desde un modelo, porque las `DIST_…_API` no sirven ahí: en 36 no hacen nada y en 34 sólo actúan en MODE 2.
+Un ICON también puede llegar por cable: una Constante con su nombre, unida a una entrada del bloque, entra como entero o como texto. Así se le pasan los números
+de barra y los identificadores a las rutinas de PSSE, por ejemplo `CALL WNDDAT(IBUS, JBUS, KBUS, CKT, "AMPS", CORRIENTE, IERR)`. Si a un identificador le llega un entero, el
+editor lo avisa antes de compilar. `IERR` no hace falta declararlo, los comentarios van con `!` y `IF (X)` con un número vale si es distinto de cero.
+
+En "Una vez por paso" se pueden pegar las líneas de un `.py` o `.idv`: `BAT_DIST_MACHINE_TRIP`, `BAT_DIST_BRANCH_TRIP` y `BAT_DIST_BUS_TRIP` (o `psspy.dist_…`, o `CALL DIST_…_TRIPAPI(…, IERR)`), también
+detrás de un `IF (…)`. Se traducen a las rutinas de PSSE que funcionan desde un modelo, porque las `DIST_…_API` no sirven ahí: en 36 no hacen nada y en 34 sólo actúan en MODE 2. El código de error tiene los mismos valores. Las demás
+`DIST_…API` se dejan como están, con un aviso.
 
 **Dónde actúa** (el diagrama lo muestra debajo del bloque):
 
@@ -131,6 +136,7 @@ py -3.14 -m pytest -q pruebas -m "not psse"   todo lo que no necesita PSSE (30 s
 py -3.14 -m pytest -q pruebas -m psse         las pruebas del panel con PSSE de verdad (2 min)
 py -3.14 pruebas/psse/validar.py       contra SEXS, TGOV1 e IEEET1 (con y sin saturación), en 34 y 36
 py -3.14 pruebas/psse/propios.py       maniobras del Fortran del usuario contra las externas, y versión de ensayo
+py -3.14 pruebas/psse/textos.py        ICON de texto: PSSE los lee, los guarda y los relee sin cambios, en 34 y 36
 py -3.14 pruebas/psse/funciones.py     funciones de transferencia contra cuentas propias (después de validar.py)
 py -3.14 pruebas/psse/clases.py 34     las 51 clases en régimen y con una falla; después con 36, y con `comparar` para enfrentarlas. --solo: versión de ensayo
 py -3.14 pruebas/psse/contraste.py     modelos de muestra contra GENCLS, la carga de PSSE y REGCA1 (después de clases.py 36)

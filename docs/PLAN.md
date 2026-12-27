@@ -110,6 +110,9 @@ Línea de retardo.
 - Bloque propio: `#NOMBRE`, con su interior en `doc.bloques`; se desarma con `nucleo/plano.py` antes de generar. Master los guarda en `biblioteca/`.
 - Medido en PSSE 34 y 36: las `DIST_…_TRIPAPI` llamadas desde un modelo no hacen nada en 36 y en 34 sólo actúan en MODE 2. `GENTRP`, `LINTRP` y `BSDSCN1`
   en MODE 3 o en el T-ENTRY dan lo mismo que la maniobra externa. El T-ENTRY, en modelos de máquina, sólo se admite con IC 505; con IT 2 se llama una vez por paso.
+- `GENTRP` va con el número de barra, aunque la ayuda de PSSE 36 diga índice: medido en las dos versiones con las barras 4021, 300 y 70 (`propios.py`).
+- ICON de texto: se guarda entre comillas y se lee con `CHRICN`, de 12 caracteres en 34 y 36. PSSE los lee, los vuelve a escribir y los relee igual (`textos.py`).
+  Un modelo 503 (otro de transformador de tres arrollamientos) corre bien, pero en la prueba DYDA y DOCU no lo listaron en ninguna de las dos versiones.
 - Versión de ensayo: `generar(doc, version, prueba)` agrega ICON, CON y VAR al final; no cambia el código que se exporta.
 
 ## Todas las clases del curso (2026-12-27, hecho)

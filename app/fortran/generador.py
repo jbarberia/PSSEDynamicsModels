@@ -6,7 +6,7 @@ from collections import namedtuple
 
 from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, INICIAL_CC, JUEGOS, SALIDAS
 from ..nucleo.documento import NOMBRE
-from ..nucleo.expresiones import ErrorExpresion, nombres_en, nombres_param, puntos, real, traducir
+from ..nucleo.expresiones import ErrorExpresion, nombres_en, nombres_param, puntos, real, texto_de, traducir, valor_icon
 from ..nucleo.plano import aplanar
 from ..nucleo.redes import Mensaje, Redes
 from . import bloques as B
@@ -109,15 +109,34 @@ class _Generador:
                     self.error("«%s» está repetido en la planilla" % f.nombre)
                 self.lugar[f.nombre] = (clase, n)
                 try:
-                    self.valor[f.nombre] = float(f.valor) if clase == "CON" else int(str(f.valor).strip())
-                    real(self.valor[f.nombre])
+                    self.valor[f.nombre] = float(f.valor) if clase == "CON" else valor_icon(f.valor)
+                    if not self._es_texto(f.nombre):
+                        real(self.valor[f.nombre])
                 except (ValueError, OverflowError):
                     self.error("%s %s: valor no válido «%s»" % (clase, f.nombre, f.valor))
         self._mal_planilla = len(self.mensajes) > antes
 
+    def _es_texto(self, nombre):
+        return isinstance(self.valor.get(nombre), str)
+
+    def _dato(self, nombre):
+        """(clase, cómo se lee) de una fila de la planilla. La clase de un ICON de texto es TEXTO."""
+        clase, n = self.lugar[nombre]
+        return ("CON", self.d.con(n)) if clase == "CON" else ("TEXTO", self.d.lee("CHRICN", pos("M", n))) if self._es_texto(nombre) else ("ICON", self.d.icon(n))
+
+    def _constante(self, c):
+        """Lo que da una constante que es un ICON o un texto y nada más; None si es una cuenta."""
+        v = c.params["VALOR"].strip()
+        if texto_de(v) is not None:
+            return "TEXTO", cadena(valor_icon(v))
+        x = self._dato(v.upper()) if v.upper() in self.lugar else ("CON",)
+        return x if x[0] != "CON" else None
+
     def _acceso(self, nombre):
         if nombre not in self.lugar:
             raise ErrorExpresion("«%s» no está en la planilla de CON e ICON" % nombre)
+        if self._es_texto(nombre):
+            raise ErrorExpresion("«%s» es un texto y acá va un número" % nombre)
         clase, n = self.lugar[nombre]
         return self.d.con(n) if clase == "CON" else "REAL(%s)" % self.d.icon(n)
 
@@ -135,8 +154,10 @@ class _Generador:
                 elif p.clase == "expresion" and not (p.nombre in ("VMAX", "VMIN") and c.bloque.limitable and not c.limitado):
                     usados |= nombres_en(v)
                     try:
+                        if c.tipo == "CONSTANTE" and (self._constante(c) or ("",))[0] == "TEXTO":
+                            continue
                         q[p.nombre] = traducir(v, self._acceso)
-                    except ErrorExpresion as e:
+                    except ValueError as e:
                         self.error("%s: %s %s" % (c.id, p.nombre, e), c.id)
                 elif p.clase == "puntos":
                     usados |= nombres_param(p, v)
@@ -149,8 +170,12 @@ class _Generador:
                     usados.add(v)
                     if self.lugar.get(v, ("",))[0] != "ICON":
                         self.error("%s: elegir un ICON de la planilla" % c.id, c.id)
+                    elif self._es_texto(v):
+                        self.error("%s: «%s» es un texto y acá va un número" % (c.id, v), c.id)
                     else:
                         q[p.nombre] = self.d.icon(self.lugar[v][1])
+            if c.tipo == "RAMA":
+                usados.add(c.params["CIRCUITO"].strip().upper())
             if c.tipo == "SUMADOR" and (not c.params["SIGNOS"] or set(c.params["SIGNOS"]) - set("+-")
                                         or len(c.params["SIGNOS"]) > 8):
                 self.error("%s: los signos son + o -, de 1 a 8" % c.id, c.id)
@@ -164,8 +189,7 @@ class _Generador:
 
     def _propio(self, c):
         def planilla(n):
-            return (self.lugar[n][0], self.d.con(self.lugar[n][1]) if self.lugar[n][0] == "CON" else self.d.icon(self.lugar[n][1])
-                    ) if n in self.lugar else None
+            return self._dato(n) if n in self.lugar else None
         mapa, malos = getattr(c, "mapa", None), []
 
         def dato(n):
@@ -176,6 +200,8 @@ class _Generador:
         f = self.propio[c.id] = P.Propio(c, dato, self.modo == "rele")
         for t in f.errores + malos:
             self.error("%s: %s" % (c.id, t), c.id)
+        for t in f.avisos:
+            self.aviso("%s: %s" % (c.id, t), c.id)
         return {x for n, _, _ in f.datos for x in ({n} if mapa is None else nombres_en(mapa[n]))}
 
     def _numero(self, c, nombre):
@@ -186,7 +212,7 @@ class _Generador:
         try:
             t = traducir(texto, lambda n: "(%r)" % float(self.valor[n]))
             return float(eval(t, {"__builtins__": {}}))
-        except (ErrorExpresion, KeyError, ArithmeticError, SyntaxError, TypeError):
+        except (ValueError, KeyError, ArithmeticError, SyntaxError, TypeError):
             return None
 
     def _tiempo_nulo(self, id):
@@ -201,7 +227,11 @@ class _Generador:
             ya = {m.id for m in self.arriba}
             self.mensajes += self.arriba + [m for m in redes.mensajes() if self.origen[m.id] not in ya | {m.id}]
         self.activos = [c for c in doc.componentes.values() if c.tipo not in PASIVOS]
+        self._directos(redes)
+        if self.fallo:
+            return
         self.ent, self.sal, self.sals, self.previos = {}, {}, {}, {}
+        activos = {c.id for c in self.activos}
         for c in self.activos:
             ps = c.bloque.puertos(c.params)
             self.ent[c.id] = [redes.red_de[(c.id, p.nombre)] for p in ps if p.sentido == "E"]
@@ -209,8 +239,8 @@ class _Generador:
             self.sal[c.id] = s[0] if s else None
             f = self.propio.get(c.id)      # del código del usuario cuentan sólo las entradas que usa el cálculo
             hacen_falta = [r for r, n in zip(self.ent[c.id], f.ent) if n in f.usa["CALCULO"]] if f else self.ent[c.id]
-            self.previos[c.id] = [e[0] for e in (redes.emisor.get(r) for r in hacen_falta) if e]
-        self.nombre_red = {r: "V_" + e[0] + ("" if e[1] == "S" else "__" + e[1]) for r, e in redes.emisor.items() if e}
+            self.previos[c.id] = [e[0] for e in (redes.emisor.get(r) for r in hacen_falta) if e and e[0] in activos]
+        self.nombre_red = {r: "V_" + e[0] + ("" if e[1] == "S" else "__" + e[1]) for r, e in redes.emisor.items() if e and r not in self.callados}
         self.numero_red = {}
         for c in self.activos:
             for r in self.sals[c.id]:
@@ -237,6 +267,10 @@ class _Generador:
             self.k[c.id] = [n + i for i in range(len(c.bloque.estados))]
             n += len(c.bloque.estados)
         self.ns = n
+        for id, f in self.propio.items():
+            f.tipo = {e: self.directo[r][0] for e, r in zip(f.ent, self.ent[id]) if r in self.directo}
+            for t in f.llamadas():
+                self.error("%s: %s" % (id, t), id)
         self.l = {v: i + len(self.reserva) for i, v in enumerate(doc.orden_var)}
         self.nv = len(doc.orden_var) + len(self.reserva)
         ni, nc = len(doc.icon) + len(self.q.guarda), len(doc.con)
@@ -250,6 +284,24 @@ class _Generador:
                 q for q in self.activos if q.tipo in FUENTES or q.tipo == "SALIDA" and (
                     SALIDAS[q.params["SENAL"]].pone == "S_" or q.params["SENAL"] == "ECOMP"))}
             self.ni, self.nc, self.nvt = ni + 3, nc + 2, self.nv + len(self.senales) + len(self.base)
+
+    def _directos(self, redes):
+        """Un ICON que llega por cable a un bloque de Fortran entra como es, entero o texto, y no como REAL."""
+        self.directo, self.callados, fuera = {}, set(), set()      # red -> (clase, texto que lo lee); redes sin variable REAL
+        for c in self.activos:
+            x = self._constante(c) if c.tipo == "CONSTANTE" else None
+            if x is None:
+                continue
+            red = redes.red_de[(c.id, "S")]
+            usan = [self.doc.componentes[k[0]] for k, r in redes.red_de.items() if r == red and k[0] != c.id]
+            otros = [u.id for u in usan if u.tipo not in PASIVOS + ("FORTRAN",)]
+            self.directo[red] = x
+            if x[0] == "TEXTO" and otros:
+                self.error("%s es un texto: sólo puede entrar a un bloque de Fortran, no a %s" % (c.id, ", ".join(otros)), otros[0])
+            if x[0] == "TEXTO" or usan and not otros:
+                self.callados.add(red)
+                fuera.add(c.id)
+        self.activos = [c for c in self.activos if c.id not in fuera]
 
     def _revisa_senales(self):
         """Que las señales existan en el equipo del modelo y que estén las salidas que hacen falta."""
@@ -311,7 +363,7 @@ class _Generador:
         for accion, id in self.pasos:
             c = self.doc.componentes[id]
             p = self.p[id]
-            e = [self.nombre_red[x] for x in self.ent[id]]
+            e = [self.nombre_red.get(x) for x in self.ent[id]]
             v = self.nombre_red.get(self.sal[id]) if self.sal[id] is not None else None
             if accion == "salida":
                 x = self.d.lee("STATE", self._ks(id)[0])
@@ -349,7 +401,7 @@ class _Generador:
         return r
 
     def _argumentos(self, id):
-        return [self.nombre_red[x] for x in self.ent[id]], [self.nombre_red[x] for x in self.sals[id]]
+        return [self.directo[x][1] if x in self.directo else self.nombre_red[x] for x in self.ent[id]], [self.nombre_red[x] for x in self.sals[id]]
 
     def _fuente_senal(self, c):
         if c.tipo == "ENTRADA":
@@ -358,7 +410,8 @@ class _Generador:
             return "EN_BARRA(%d, %s)" % (R.MAGNITUD_BARRA[c.params["MAGNITUD"]], self.p[c.id]["NUMERO"])
         if c.tipo == "RAMA":
             ck = c.params["CIRCUITO"].strip().upper()
-            ck = "CIRCUITO(%s)" % self.d.icon(self.lugar[ck][1]) if self.lugar.get(ck, ("",))[0] == "ICON" else cadena(ck)
+            x = self._dato(ck) if ck in self.lugar else ("",)
+            ck = "CIRCUITO(%s)" % x[1] if x[0] == "ICON" else x[1] if x[0] == "TEXTO" else cadena(texto_de(ck) or ck)
             return "FLUJO(%d, %s, %s, %s)" % (R.MAGNITUD_RAMA[c.params["MAGNITUD"]], self.p[c.id]["DESDE"], self.p[c.id]["HASTA"], ck)
         if c.tipo == "CONSTANTE":
             return self.p[c.id]["VALOR"]
@@ -392,7 +445,7 @@ class _Generador:
     # ---- inicialización (MODE 1) -------------------------------------------------------------------------------------
     def _inicio(self):
         """Parte de lo que PSSE ya conoce (salidas EFD y PMECH, señales medidas y constantes) y despeja el resto."""
-        self.r, self.sabe = [], set()
+        self.r, self.sabe = [], set(self.callados)
         for c in self.activos:
             if c.tipo in B.CON_DATOS:
                 self.r.append(B.control(c, self.p[c.id]))
@@ -451,7 +504,7 @@ class _Generador:
         """Intenta resolver un bloque. True si ya no queda nada por hacer con él."""
         p, ent, sal = self.p[c.id], self.ent[c.id], self.sal[c.id]
         v = self.nombre_red.get(sal)
-        e = [self.nombre_red[x] for x in ent]
+        e = [self.nombre_red.get(x) for x in ent]
         falta = [i for i, x in enumerate(ent) if x not in self.sabe]
         listo = sal in self.sabe
         if c.tipo in FUENTES + ("CONSTANTE",):
@@ -628,7 +681,7 @@ class _Generador:
             for n, (nom, des) in enumerate(filas):
                 s.append(("!   %-12s %-14s %s" % ("%s(%s)" % (clase, pos(letra, n)), nom, ascii_(des))).rstrip())
         s.append("!" + "-" * 78)
-        if d.nuevo and (any(f.maniobra for f in self.propio.values()) or self._usa_api()):
+        if d.nuevo and (self.propio or self._usa_api()):
             s.append("!DEC$ OBJCOMMENT LIB:\"psseng.lib\"")
         s += ["SUBROUTINE %s(%s)" % (doc.nombre, self._argumentos_sub), ""]
         c = s.append
@@ -693,7 +746,10 @@ class _Generador:
         r = ["CALL docuHeading", "CALL SHOW_MODEL_INDICIES(%s, %s, %s, %s, 0, 0)" % (
             rango("M", self.ni), rango("J", self.nc), rango("K", self.ns), rango("L", self.nvt))]
         for n, f in enumerate(doc.icon):
-            r += self._informe("'(3X,A,T24,I12)'", cadena(f.nombre), self.d.icon(n))
+            if self._es_texto(f.nombre):
+                r += self._informe("'(3X,A,T24,A12)'", cadena(f.nombre), "ADJUSTR(%s)" % self._dato(f.nombre)[1])
+            else:
+                r += self._informe("'(3X,A,T24,I12)'", cadena(f.nombre), self.d.icon(n))
         for n, f in enumerate(doc.con):
             r += self._informe("'(3X,A,T24,G14.6)'", cadena(f.nombre), self.d.con(n))
         return r
@@ -725,6 +781,11 @@ class _Generador:
                                                ("CON", "J", 0, self.nc, "G15.8", 5)):
             if clase is None and propios:
                 r += self._informe("'(7X,%s)'" % ",".join("I11,1X" if CAMPOS[k].clase == "barra" else "A,1X" for k in q.guarda), *propios)
+            elif clase == "ICON" and desde == 0 and any(self._es_texto(x.nombre) for x in self.doc.icon):
+                for i in range(0, n, por):
+                    fila = [self._dato(x.nombre) for x in self.doc.icon[i:i + por]]
+                    r += self._informe("'(7X,%s)'" % ",".join(("A" if x[0] == "TEXTO" else "I11") + ",1X" for x in fila), *[
+                        "CHAR(39)//TRIM(%s)//CHAR(39)" % x[1] if x[0] == "TEXTO" else x[1] for x in fila])
             elif clase and n > desde:
                 r.append("DO N = %d, %d, %d" % (desde, n - 1, por))
                 r += ["   " + x for x in self._informe(
@@ -848,7 +909,7 @@ class _Generador:
             len(doc.icon) + len(self.q.guarda), len(doc.con), len(doc.orden_var) + len(self.reserva))
         s = [self.q.registro(self.d.version).format(M="'%s' %d %d %d %d %d %d" % (doc.nombre, doc.ic, doc.it, ni, nc, ns, nv), **self.sitio)]
         q = self.prueba if hasattr(self, "ni") else None
-        datos = [str(self.valor[f.nombre]) for f in doc.icon]
+        datos = [("'%s'" if self._es_texto(f.nombre) else "%s") % self.valor[f.nombre] for f in doc.icon]
         datos += [self.sitio[k] if CAMPOS[k].clase == "barra" else "'%s'" % self.sitio[k] for k in self.q.guarda]
         if getattr(self, "icon_rama", None) is not None:
             datos += ["0"] * 3
@@ -867,15 +928,18 @@ def _une(descripcion, unidad):
 
 def _parte(linea, largo=120):
     """Corta con & las líneas largas, siempre en un espacio fuera de comillas."""
+    n = len(re.match(r"(?:'[^']*'|\"[^\"]*\"|[^'\"!])*", linea).group(0))
+    if len(linea) > largo and linea[n:n + 1] == "!" and linea[:n].strip():         # la nota del final va en su propia línea
+        return [(linea[:n][:len(linea) - len(linea.lstrip())] + linea[n:])[:132]] + _parte(linea[:n].rstrip(), largo)
     if len(linea) <= largo or linea.lstrip().startswith("!"):
         return [linea[:132]]
     sangria = " " * (len(linea) - len(linea.lstrip()) + 3)
     r = []
     while len(linea) > largo:
-        dentro, corte = False, 0
+        dentro, corte = "", 0
         for i, ch in enumerate(linea[:largo]):
-            if ch == "'":
-                dentro = not dentro
+            if ch in "'\"" and dentro in ("", ch):
+                dentro = "" if dentro else ch
             elif ch == " " and not dentro and i > len(sangria):
                 corte = i
         if not corte:
