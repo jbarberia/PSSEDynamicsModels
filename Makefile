@@ -1,7 +1,11 @@
-.PHONY: clean
+.PHONY: editor pruebas psse
 
-test: clean
-	python main.py
+editor:
+	py -3.14 main.py
 
-clean:
-	rm -rf *__pycache__ *.pyc
+pruebas:
+	py -3.14 -m pytest -q pruebas
+
+psse:
+	py -3.14 pruebas/psse/validar.py
+	py -3.14 pruebas/psse/funciones.py

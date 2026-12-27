@@ -1,0 +1,182 @@
+"""Modelos de ejemplo armados por código, usados en las pruebas."""
+from app.nucleo import Documento, FilaCon, FilaIcon
+
+
+def cadena(doc, *ids):
+    """Une en serie los puertos de salida y E1 de componentes ya ubicados."""
+    for a, b in zip(ids, ids[1:]):
+        unir(doc, a, "S", b, "E1")
+
+
+def unir(doc, a, pa, b, pb, *medio):
+    p = {q.nombre: (q.x, q.y) for q in doc.componentes[a].puertos()}[pa]
+    q = {q.nombre: (q.x, q.y) for q in doc.componentes[b].puertos()}[pb]
+    return doc.conectar(p, *medio, q)
+
+
+def sexs(nombre="MISEXS"):
+    """SEXS de PSSE: (VREF + VOTHSG - ECOMP) -> (1+sTA)/(1+sTB) -> K/(1+sTE) con límites -> EFD"""
+    d = Documento(nombre, "EXC")
+    d.descripcion = "Excitacion simplificada, igual al SEXS estandar"
+    d.con = [FilaCon("TA_TB", "0.1", "", "Relación TA/TB"), FilaCon("TB", "10.0", "s", "Tiempo de retardo"),
+             FilaCon("KA", "100.0", "", "Ganancia"), FilaCon("TE", "0.05", "s", "Tiempo de la excitatriz"),
+             FilaCon("EMIN", "0.0", "pu", "Límite inferior"), FilaCon("EMAX", "5.0", "pu", "Límite superior")]
+    d.agregar("ENTRADA", 0, 0, "VREF", SENAL="VREF")
+    d.agregar("ENTRADA", 0, 8, "VC", SENAL="ECOMP")
+    d.agregar("ENTRADA", 0, -8, "VS", SENAL="VOTHSG")
+    d.agregar("SUMADOR", 10, 0, "SUM1", SIGNOS="+-+")
+    d.agregar("ADELANTO", 26, 0, "LDLG1", K="1.0", T1="TA_TB*TB", T2="TB")
+    d.agregar("RETARDO", 40, 0, "LAG1", K="KA", T="TE", LIMITES="SI", VMAX="EMAX", VMIN="EMIN")
+    d.agregar("SALIDA", 53, 0, "EFD1", SENAL="EFD")
+    d.agregar("SCOPE", 18, 0, "ERROR1", DESCRIPCION="Error de tensión")
+    cadena(d, "VREF", "SUM1", "LDLG1", "LAG1", "EFD1")
+    unir(d, "VC", "S", "SUM1", "E2", (10, 8))
+    unir(d, "VS", "S", "SUM1", "E3", (10, -8))
+    return d
+
+
+def avr_con_lazo(nombre="AVRLAZO"):
+    """PI + excitatriz con realimentación de lazo (KE), washout estabilizador, compuerta con VUEL y selector por ICON."""
+    d = Documento(nombre, "EXC")
+    d.con = [FilaCon("KP", "50.0"), FilaCon("KI", "20.0"), FilaCon("VRMAX", "8.0"), FilaCon("VRMIN", "-8.0"),
+             FilaCon("TE", "0.5", "s"), FilaCon("KE", "1.0"), FilaCon("KF", "0.02"), FilaCon("TF", "1.0", "s"),
+             FilaCon("TR", "0.02", "s")]
+    d.icon = [FilaIcon("USAR", "0", "0: con estabilizador")]
+    a = d.agregar
+    a("ENTRADA", 0, 10, "VT", SENAL="ETERM")
+    a("RETARDO", 12, 10, "FILTRO", K="1.0", T="TR")
+    a("ENTRADA", 0, 0, "VREF", SENAL="VREF")
+    a("SUMADOR", 22, 0, "SUMA", SIGNOS="+--")
+    a("PI", 34, 0, "REG", KP="KP", KI="KI", LIMITES="SI", VMAX="VRMAX", VMIN="VRMIN")
+    a("SUMADOR", 44, 0, "SUME", SIGNOS="+-")
+    a("INTEGRADOR", 54, 0, "EXCIT", T="TE")
+    a("SALIDA", 70, 0, "EFD1", SENAL="EFD")
+    a("GANANCIA", 54, 12, "KEFD", K="KE", espejo=True)
+    a("WASHOUT", 46, -14, "ESTAB", K="KF", T="TF", espejo=True)
+    a("CONSTANTE", 46, -20, "NADA", VALOR="0.0", espejo=True)
+    a("SELECTOR", 32, -15, "SEL", ICON="USAR", espejo=True)
+    a("REFERENCIA", 0, 30, "PROPIA", DESCRIPCION="Referencia de prueba")
+    a("ENTRADA", 0, 36, "P", SENAL="PELEC_MB")
+    a("SUMADOR", 12, 30, "RESTA", SIGNOS="+-")
+    a("INTEGRADOR", 22, 30, "INTP", T="5.0", LIMITES="SI", VMAX="1.0", VMIN="-1.0")
+    a("SCOPE", 29, 30, "X", DESCRIPCION="Integral de P")
+    a("SCOPE", 27, 0, "ERR", DESCRIPCION="Entrada del regulador")
+    a("SCOPE", 40, 0, "VR", DESCRIPCION="Salida del regulador")
+    a("SCOPE", 60, 0, "EFDX", DESCRIPCION="Campo")
+    a("SCOPE", 38, -14, "REAL", DESCRIPCION="Realimentación")
+    cadena(d, "VT", "FILTRO")
+    cadena(d, "VREF", "SUMA", "REG", "SUME", "EXCIT", "EFD1")
+    unir(d, "FILTRO", "S", "SUMA", "E2", (22, 10))
+    unir(d, "KEFD", "S", "SUME", "E2", (44, 12))
+    d.conectar((62, 0), (62, 12), (57, 12))
+    d.conectar((62, 0), (62, -14), (50, -14))
+    unir(d, "ESTAB", "S", "SEL", "E2")
+    unir(d, "NADA", "S", "SEL", "E1", (40, -20), (40, -16))
+    unir(d, "SEL", "S", "SUMA", "E3", (22, -15))
+    unir(d, "PROPIA", "S", "RESTA", "E1")
+    unir(d, "P", "S", "RESTA", "E2", (12, 36))
+    unir(d, "RESTA", "S", "INTP", "E1")
+    d.conectar((26, 30), (29, 30))
+    return d
+
+
+def uno_de_cada(nombre="TODOS"):
+    """Todos los bloques del catálogo, con y sin límites, en un estabilizador."""
+    from app.catalogo import BLOQUES
+    d = Documento(nombre, "STAB")
+    d.icon = [FilaIcon("MODO", "1", "")]
+    d.con = [FilaCon("C%d" % n, "0.5") for n in range(1, 8)]
+    d.agregar("ENTRADA", 0, 0, "W", SENAL="SPEED")
+    d.agregar("CONSTANTE", 0, 4, "UNO", VALOR="C1+C2*(C3-C4)/C5**2")
+    d.agregar("ETIQUETA", 20, 0, "ETW", NOMBRE="W")
+    d.conectar((4, 0), (20, 0))
+    d.agregar("WASHOUT", 30, 0, "WO", K="C6", T="C7")
+    d.agregar("ETIQUETA", 26, 0, "ETW2", NOMBRE="W")
+    ant, x = "WO", 44
+    for tipo, b in BLOQUES.items():
+        if b.familia == "Señales" or tipo in ("INTEGRADOR", "WASHOUT", "PI", "PID"):
+            continue
+        for lim in (("NO", "SI") if b.limitable else (None,)):
+            kw = {"LIMITES": lim} if lim else {}
+            if tipo == "SELECTOR":
+                kw["ICON"] = "MODO"
+            c = d.agregar(tipo, x, 0, **kw)
+            unir(d, ant, "S", c.id, "E1")
+            if len(c.bloque.puertos(c.params)) == 3:
+                n = d.agregar("CONSTANTE", x - 6, 10, VALOR="1.0")
+                unir(d, n.id, "S", c.id, "E2", (x - 3, 10))
+            ant, x = c.id, x + 14
+    d.agregar("SALIDA", x, 0, "SALE", SENAL="VOTHSG")
+    unir(d, ant, "S", "SALE", "E1")
+    y = 40
+    for tipo, lim, sale in (("INTEGRADOR", "SI", None), ("PI", "NO", "EFD"), ("PI", "SI", None),
+                            ("PID", "NO", "PMECH"), ("PID", "SI", None)):
+        r = d.agregar("REFERENCIA", 0, y)
+        q = d.agregar("CONSTANTE", 0, y + 6, VALOR="0.3")
+        s = d.agregar("SUMADOR", 12, y, SIGNOS="+-")
+        i = d.agregar(tipo, 24, y, LIMITES=lim)
+        v = d.agregar("SALIDA", 44, y, SENAL=sale) if sale else d.agregar("SCOPE", 40, y)
+        cadena(d, r.id, s.id, i.id, v.id)
+        unir(d, q.id, "S", s.id, "E2", (12, y + 6))
+        y += 12
+    return d
+
+
+def tgov1(nombre="MITGOV"):
+    """TGOV1: (GREF - dw)/R -> 1/(1+sT1) con límites -> (1+sT2)/(1+sT3) - Dt dw"""
+    d = Documento(nombre, "GOV")
+    d.con = [FilaCon("R", "0.05"), FilaCon("T1", "0.5"), FilaCon("VMAX", "1.0"), FilaCon("VMIN", "0.0"),
+             FilaCon("T2", "2.1"), FilaCon("T3", "7.0"), FilaCon("DT", "0.2")]
+    a = d.agregar
+    a("ENTRADA", 0, 0, "GREF", SENAL="GREF")
+    a("ENTRADA", 0, 14, "DW", SENAL="SPEED")
+    a("SUMADOR", 18, 0, "SUM1", SIGNOS="+-")
+    a("RETARDO", 28, 0, "VALVULA", K="1/R", T="T1", LIMITES="SI", VMAX="VMAX", VMIN="VMIN")
+    a("ADELANTO", 40, 0, "TURBINA", K="1", T1="T2", T2="T3")
+    a("GANANCIA", 40, 20, "AMORT", K="DT")
+    a("SUMADOR", 52, 0, "SUM2", SIGNOS="+-")
+    a("SALIDA", 62, 0, "PM", SENAL="PMECH")
+    cadena(d, "GREF", "SUM1", "VALVULA", "TURBINA", "SUM2", "PM")
+    unir(d, "DW", "S", "SUM1", "E2", (18, 14))
+    d.conectar((5, 14), (5, 20), (37, 20))
+    unir(d, "AMORT", "S", "SUM2", "E2", (52, 20))
+    return d
+
+
+def ieeet1(nombre="MIIEEET1"):
+    """IEEET1 sin saturación. La excitatriz 1/(KE+sTE) va como primer orden: corta el lazo con ganancia distinta de 1."""
+    d = Documento(nombre, "EXC")
+    d.con = [FilaCon(n, v) for n, v in (("TR", "0.02"), ("KA", "50.0"), ("TA", "0.05"), ("VRMAX", "6.0"), ("VRMIN", "-6.0"),
+                                        ("KE", "0.5"), ("TE", "0.4"), ("KF", "0.05"), ("TF", "1.0"))]
+    a = d.agregar
+    a("ENTRADA", 0, 0, "VREF", SENAL="VREF")
+    a("ENTRADA", 0, 10, "VC", SENAL="ECOMP")
+    a("RETARDO", 12, 10, "FILTRO", K="1", T="TR")
+    a("SUMADOR", 22, 0, "SUM1", SIGNOS="+--")
+    a("RETARDO", 32, 0, "REG", K="KA", T="TA", LIMITES="SI", VMAX="VRMAX", VMIN="VRMIN")
+    a("RETARDO", 46, 0, "EXCIT", K="1/KE", T="TE/KE")
+    a("WASHOUT", 40, -12, "ESTAB", K="KF", T="TF", espejo=True)
+    a("SALIDA", 60, 0, "EFD1", SENAL="EFD")
+    cadena(d, "VC", "FILTRO")
+    cadena(d, "VREF", "SUM1", "REG", "EXCIT", "EFD1")
+    unir(d, "FILTRO", "S", "SUM1", "E2", (22, 10))
+    d.conectar((53, 0), (53, -12), (44, -12))
+    unir(d, "ESTAB", "S", "SUM1", "E3", (22, -12))
+    return d
+
+
+def avr_pid(nombre="AVRPID"):
+    """AVR con PID limitado y excitatriz de primer orden."""
+    d = Documento(nombre, "EXC")
+    d.con = [FilaCon("KP", "40.0"), FilaCon("KI", "10.0"), FilaCon("KD", "5.0"), FilaCon("TD", "0.05")]
+    d.agregar("ENTRADA", 0, 0, "VREF", SENAL="VREF")
+    d.agregar("ENTRADA", 0, 8, "VT", SENAL="ETERM")
+    d.agregar("SUMADOR", 12, 0, "SUM1", SIGNOS="+-")
+    d.agregar("PID", 24, 0, "REG", KP="KP", KI="KI", KD="KD", TD="TD", LIMITES="SI", VMAX="6.0", VMIN="0.0")
+    d.agregar("RETARDO", 38, 0, "EXCIT", K="1.0", T="0.3")
+    d.agregar("SALIDA", 52, 0, "EFD1", SENAL="EFD")
+    d.agregar("SCOPE", 17, 0, "ERR")
+    d.agregar("SCOPE", 31, 0, "VR")
+    cadena(d, "VREF", "SUM1", "REG", "EXCIT", "EFD1")
+    unir(d, "VT", "S", "SUM1", "E2", (12, 8))
+    return d

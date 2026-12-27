@@ -1,0 +1,245 @@
+{
+ "formato": 2,
+ "nombre": "MISEXS",
+ "clase": "EXC",
+ "descripcion": "Excitacion simplificada, igual al SEXS estandar",
+ "psse": 36,
+ "barra": "1",
+ "maquina": "1",
+ "componentes": [
+  {
+   "id": "VREF",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "VREF"
+   }
+  },
+  {
+   "id": "VC",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": 8,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "ECOMP"
+   }
+  },
+  {
+   "id": "VS",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": -8,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "VOTHSG"
+   }
+  },
+  {
+   "id": "SUM1",
+   "tipo": "SUMADOR",
+   "x": 10,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SIGNOS": "+-+"
+   }
+  },
+  {
+   "id": "LDLG1",
+   "tipo": "ADELANTO",
+   "x": 26,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "K": "1.0",
+    "T1": "TA_TB*TB",
+    "T2": "TB",
+    "LIMITES": "NO",
+    "VMAX": "1.0",
+    "VMIN": "-1.0"
+   }
+  },
+  {
+   "id": "LAG1",
+   "tipo": "RETARDO",
+   "x": 40,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "K": "KA",
+    "T": "TE",
+    "LIMITES": "SI",
+    "VMAX": "EMAX",
+    "VMIN": "EMIN"
+   }
+  },
+  {
+   "id": "EFD1",
+   "tipo": "SALIDA",
+   "x": 53,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "EFD"
+   }
+  },
+  {
+   "id": "ERROR1",
+   "tipo": "SCOPE",
+   "x": 18,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "DESCRIPCION": "Error de tensión"
+   }
+  }
+ ],
+ "cables": [
+  {
+   "id": "C1",
+   "puntos": [
+    [
+     4,
+     0
+    ],
+    [
+     8,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C2",
+   "puntos": [
+    [
+     12,
+     0
+    ],
+    [
+     22,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C3",
+   "puntos": [
+    [
+     30,
+     0
+    ],
+    [
+     36,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C4",
+   "puntos": [
+    [
+     44,
+     0
+    ],
+    [
+     49,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C5",
+   "puntos": [
+    [
+     4,
+     8
+    ],
+    [
+     10,
+     8
+    ],
+    [
+     10,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "C6",
+   "puntos": [
+    [
+     4,
+     -8
+    ],
+    [
+     10,
+     -8
+    ],
+    [
+     10,
+     -2
+    ]
+   ]
+  }
+ ],
+ "con": [
+  {
+   "nombre": "TA_TB",
+   "valor": "0.1",
+   "unidad": "",
+   "descripcion": "Relación TA/TB"
+  },
+  {
+   "nombre": "TB",
+   "valor": "10.0",
+   "unidad": "s",
+   "descripcion": "Tiempo de retardo"
+  },
+  {
+   "nombre": "KA",
+   "valor": "100.0",
+   "unidad": "",
+   "descripcion": "Ganancia"
+  },
+  {
+   "nombre": "TE",
+   "valor": "0.05",
+   "unidad": "s",
+   "descripcion": "Tiempo de la excitatriz"
+  },
+  {
+   "nombre": "EMIN",
+   "valor": "0.0",
+   "unidad": "pu",
+   "descripcion": "Límite inferior"
+  },
+  {
+   "nombre": "EMAX",
+   "valor": "5.0",
+   "unidad": "pu",
+   "descripcion": "Límite superior"
+  }
+ ],
+ "icon": [],
+ "grupos": {
+  "Regulador": [
+   "LDLG1",
+   "LAG1",
+   "C3"
+  ]
+ },
+ "orden_var": [
+  "ERROR1"
+ ]
+}

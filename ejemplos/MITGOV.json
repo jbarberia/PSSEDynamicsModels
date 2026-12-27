@@ -1,0 +1,273 @@
+{
+ "formato": 2,
+ "nombre": "MITGOV",
+ "clase": "GOV",
+ "descripcion": "",
+ "psse": 36,
+ "barra": "1",
+ "maquina": "1",
+ "componentes": [
+  {
+   "id": "GREF",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "GREF"
+   }
+  },
+  {
+   "id": "DW",
+   "tipo": "ENTRADA",
+   "x": 0,
+   "y": 14,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "SPEED"
+   }
+  },
+  {
+   "id": "SUM1",
+   "tipo": "SUMADOR",
+   "x": 18,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SIGNOS": "+-"
+   }
+  },
+  {
+   "id": "VALVULA",
+   "tipo": "RETARDO",
+   "x": 28,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "K": "1/R",
+    "T": "T1",
+    "LIMITES": "SI",
+    "VMAX": "VMAX",
+    "VMIN": "VMIN"
+   }
+  },
+  {
+   "id": "TURBINA",
+   "tipo": "ADELANTO",
+   "x": 40,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "K": "1",
+    "T1": "T2",
+    "T2": "T3",
+    "LIMITES": "NO",
+    "VMAX": "1.0",
+    "VMIN": "-1.0"
+   }
+  },
+  {
+   "id": "AMORT",
+   "tipo": "GANANCIA",
+   "x": 40,
+   "y": 20,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "K": "DT"
+   }
+  },
+  {
+   "id": "SUM2",
+   "tipo": "SUMADOR",
+   "x": 52,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SIGNOS": "+-"
+   }
+  },
+  {
+   "id": "PM",
+   "tipo": "SALIDA",
+   "x": 62,
+   "y": 0,
+   "rot": 0,
+   "espejo": false,
+   "params": {
+    "SENAL": "PMECH"
+   }
+  }
+ ],
+ "cables": [
+  {
+   "id": "C1",
+   "puntos": [
+    [
+     4,
+     0
+    ],
+    [
+     16,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C2",
+   "puntos": [
+    [
+     20,
+     0
+    ],
+    [
+     24,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C3",
+   "puntos": [
+    [
+     32,
+     0
+    ],
+    [
+     36,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C4",
+   "puntos": [
+    [
+     44,
+     0
+    ],
+    [
+     50,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C5",
+   "puntos": [
+    [
+     54,
+     0
+    ],
+    [
+     58,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "C6",
+   "puntos": [
+    [
+     4,
+     14
+    ],
+    [
+     18,
+     14
+    ],
+    [
+     18,
+     2
+    ]
+   ]
+  },
+  {
+   "id": "C7",
+   "puntos": [
+    [
+     5,
+     14
+    ],
+    [
+     5,
+     20
+    ],
+    [
+     37,
+     20
+    ]
+   ]
+  },
+  {
+   "id": "C8",
+   "puntos": [
+    [
+     43,
+     20
+    ],
+    [
+     52,
+     20
+    ],
+    [
+     52,
+     2
+    ]
+   ]
+  }
+ ],
+ "con": [
+  {
+   "nombre": "R",
+   "valor": "0.05",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "T1",
+   "valor": "0.5",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "VMAX",
+   "valor": "1.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "VMIN",
+   "valor": "0.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "T2",
+   "valor": "2.1",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "T3",
+   "valor": "7.0",
+   "unidad": "",
+   "descripcion": ""
+  },
+  {
+   "nombre": "DT",
+   "valor": "0.2",
+   "unidad": "",
+   "descripcion": ""
+  }
+ ],
+ "icon": [],
+ "grupos": {},
+ "orden_var": []
+}

@@ -1,0 +1,106 @@
+# Plan: editor estilo PSCAD
+
+Estado (2026-12-27): **etapas 1 a 6 terminadas**, más grupos y pestaña de pruebas, pedidos después. Lo pedido: pestañas estilo PSCAD con una de máster para copiar y pegar bloques, pestañas inferiores
+para diagrama y código, CON e ICON en planilla, VAR registradas con scopes y cables con Ctrl+W.
+
+## Qué había al empezar
+
+| Parte | Estado | Qué se hace |
+|---|---|---|
+| Ventana (`main.py`, 489 líneas) | Una escena, propiedades y paneles acoplables | Se reescribe: varios documentos y pestañas |
+| Bloques (`app/blocks/`) | Dibujo, datos y Fortran en la misma clase | Se separan: catálogo sin Qt y dibujo aparte |
+| Conexiones (`core.py`) | Curva directa entre dos puertos | Se reemplazan por cables ortogonales con vértices |
+| Copiar, pegar, deshacer | No existen | Nuevos |
+| Tabla CON/ICON/STATE/VAR | Informativa: editarla no cambia el código | Se reemplaza por la planilla, que pasa a mandar |
+| Generador (`codegen.py`) | **No compila en PSSE 36** | Se rehace con los bloques oficiales |
+
+Defectos del generador encontrados al revisarlo, con `sexs.json`:
+1. No compila en 36.6: usa `COMON4.INS` y asigna `EFD(I)` y `CON_DSCRPT(...)`, que en 36 se escriben con `SET_EFD` y `SET_CON_DSCRPT`.
+2. `LEADLAG_MODE*` y `WASHOUT_MODE*` no existen: en `ELEMBLOCKS` son `LDLG_MODE*` y `WSHOUT_MODE*`. Con límite no windup, sólo existen `NWINT`, `NWLAG`,
+   `NWLDLG`, `NWPI`, `NWPIB`, `NWPIPW` y `NWPID`; el washout no tiene versión con límite.
+3. El valor escrito en un bloque queda fijo en el código, aunque se anuncie como CON. Y si se escribe `CON(J+2)`, ese texto va al `.dyr`.
+4. El `.dyr` de un USRMDL no lleva `'USRMDL'`, IC, IT ni las cantidades de ICON, CON, STATE y VAR.
+5. El PID usa dos estados (K y K1) y se reserva uno: pisa el estado siguiente.
+6. La inicialización pone el sumador como comentario (no despeja la referencia) y el washout va al revés: se inicializa con la entrada.
+7. Un lazo cerrado se ordena de cualquier manera y sin aviso.
+8. `USRMDL(MC, ISLOT)` usa después `I`, que nunca recibe valor.
+9. La vista previa reescribe `<modelo>.f90` en la carpeta actual con cada cambio, y sus errores se ocultan (`except: pass`).
+
+## Diseño
+
+```
+┌ Master │ SEXS ✕ │ MIAVR ✕ │ + ────────────────────────┐   arriba: biblioteca y un documento por modelo
+│                                                        │
+│                 (lienzo con grilla)                    │   Ctrl+W cable · Ctrl+C/X/V · Ctrl+Z/Y · Ctrl+R rotar
+│                                                        │
+├ Diagrama │ CON e ICON │ VAR y STATE │ Fortran │ DYR ─ Pruebas ┤   abajo: vistas del modelo activo
+└ Mensajes: errores y avisos, con clic al componente ────┘
+```
+
+**Master.** Mismo lienzo, sólo lectura, con los bloques por familia. Se selecciona, Ctrl+C, y Ctrl+V en el modelo; también se puede arrastrar.
+Copiar entre dos modelos funciona igual, con sus cables internos. Al pegar se renombra lo repetido.
+
+**Cables.** Ctrl+W entra y sale del modo cable. Clic inicia, cada clic agrega un vértice, clic derecho o doble clic termina, Esc cancela. Los tramos son
+horizontales o verticales y van a la grilla. Conecta por contacto: extremo sobre un puerto, o sobre otro cable (se marca el nodo). Dos cables que sólo se
+cruzan no se conectan. Al mover un bloque, sus cables lo siguen. Una red con dos salidas, o un puerto suelto, se informa.
+
+**CON e ICON.** Planilla con nombre, valor, unidad y descripción. Fila = posición: `KA` en la fila 3 es `CON(J+2)`. Pega y copia desde Excel. En los bloques se
+escribe el nombre (`KA`), un número fijo o una cuenta (`1.0/TA`). Renombrar en la planilla actualiza los bloques. El valor sale al `.dyr`; el código sólo
+usa la posición. Un nombre inexistente o sin usar se avisa.
+
+**Scopes.** Componente que se apoya en un cable. Cada scope tiene nombre y descripción y registra esa señal en `VAR(L+n)`, con su texto en MODE 8. El orden se
+ve y se cambia en "VAR y STATE". Los STATE se asignan solos.
+
+## Arquitectura
+
+```
+app/nucleo/      sin Qt: documento, componentes, cables, redes, planilla, validación, comandos de deshacer
+app/catalogo/    un archivo por bloque: puertos, parámetros, estados y qué función de ELEMBLOCKS usa
+app/fortran/     orden de cálculo, inicialización, escritura para 34 y 36, .dyr
+app/ensayo/      corridas de prueba en PSSE
+app/interfaz/    ventana, lienzo, dibujo de bloques, modo cable, planilla, vistas de código
+pruebas/         pytest
+```
+
+- Formato: `.json` propio (posiciones, rotación, cables con vértices, planilla y scopes). Los `.json` anteriores no se convierten (decisión del usuario).
+- Se mantiene PyQt5, que ya está instalado con Python 3.14.
+- Orden de cálculo: un bloque cuya salida depende sólo de su estado (integrador, retardo) corta el lazo. Un lazo algebraico es un error que muestra el camino.
+- Inicialización (MODE 1): se parte de las salidas conocidas (EFD, PMECH…) y de las entradas medidas, y se despeja hacia atrás. Lo que quede sin despejar,
+  o con dos valores posibles, se informa. Límites violados al inicio: aviso en PSSE.
+
+## Etapas
+
+| # | Entrega | Se da por terminada cuando |
+|---|---|---|
+| 1 | Núcleo y catálogo | Un SEXS armado por código se guarda y se reabre igual; redes probadas sin interfaz |
+| 2 | Generador Fortran y `.dyr` | Todos los bloques compilan en 34 y en 36 sin errores |
+| 3 | Lienzo: pestañas, Master, copiar/pegar, deshacer, Ctrl+W | Se arma SEXS desde cero sólo con mouse y teclado, en una prueba automática |
+| 4 | Planilla CON/ICON y scopes | Un cambio en la planilla llega al código y al `.dyr`; un scope aparece como VAR en PSSE |
+| 5 | Validación en PSSE | El SEXS generado coincide con el SEXS estándar: régimen permanente, escalón de VREF y falla. También un modelo con lazo, washout y límites |
+| 6 | README y captura | Uso explicado |
+| 7 | Grupos (Ctrl+G) | Se mueven, copian y borran juntos |
+| 8 | Pestaña Pruebas | Compila, corre en PSSE 34 o 36 y grafica; mismo resultado que el modelo estándar |
+
+Las etapas 2 y 3 dependen de la 1, y son independientes entre sí.
+
+## Agentes (`.claude/agents/`)
+
+| Agente | Se ocupa de | No toca |
+|---|---|---|
+| `nucleo-fortran` | `app/nucleo`, `app/catalogo`, `app/fortran` | `app/interfaz` |
+| `interfaz-pscad` | `app/interfaz`, `main.py` | generador |
+| `probador-psse` | `pruebas/`, compilar y simular; informa, no corrige | código de `app/` |
+
+`.claude/scratchpad/` es temporal y no se versiona. Firmas oficiales de los bloques: `.claude/scratchpad/notas/ELEMBLOCKS_PAGV2.txt` (extracto del manual, no publicar).
+
+## Fuera de alcance por ahora
+Bloques anidados en páginas, bloques definidos por el usuario, línea de retardo, tablas por puntos y saturación.
+
+## Decisiones
+- PSSE de destino: 34 y 36, con selector y 36 por defecto (usuario, 2026-12-27).
+- Trabajo en la rama `editor-pscad`; los cambios anteriores quedaron en su primer commit (usuario, 2026-12-27).
+
+## Resultados (2026-12-27)
+- `validar.py`: 36 controles, todos cumplen. SEXS, TGOV1 e IEEET1 armados en el editor contra los estándar: diferencia menor a 0,01 % en 34 y en 36. Deriva en régimen: 0,0002 % como máximo.
+- `funciones.py`: PI, washout, integrador con lazo y PID contra cuentas propias: hasta 1,4 % (el PID, por el paso de 5 ms frente a su derivador de 50 ms).
+- PSSE usa una carpeta temporal común para compilar: no se compila en 34 y 36 a la vez.
