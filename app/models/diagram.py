@@ -32,6 +32,9 @@ class DiagramModel:
     def __init__(self, model_name="USUARIO"):
         self.model_name = model_name
         self.model_type = "USRMDL"
+        self.bus_id = "1"
+        self.machine_id = "1"
+        self.model_category = "Exciter"
         self.blocks = {} # ID -> BlockModel
         self.connections = []
 
@@ -59,6 +62,9 @@ class DiagramModel:
         return {
             "model_name": self.model_name,
             "model_type": self.model_type,
+            "bus_id": self.bus_id,
+            "machine_id": self.machine_id,
+            "model_category": self.model_category,
             "blocks": [b.to_dict() for b in self.blocks.values()],
             "connections": [c.to_dict() for c in self.connections]
         }

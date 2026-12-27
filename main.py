@@ -35,7 +35,7 @@ from app.blocks import (
 )
 from app.models.core import Connection
 from app.controllers.diagram_controller import DiagramController
-from app.codegen import generate_code, MODEL_TYPES
+from app.codegen import generate_code, generate_dyr, MODEL_TYPES
 
 
 class MainWindow(QMainWindow):
@@ -47,6 +47,9 @@ class MainWindow(QMainWindow):
 
         self.model_name = self.controller.model.model_name
         self.model_type = self.controller.model.model_type
+        self.bus_id = self.controller.model.bus_id
+        self.machine_id = self.controller.model.machine_id
+        self.model_category = self.controller.model.model_category
         self.current_selected_block = None
 
         # Contador para IDs automáticos
@@ -83,7 +86,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction("&Abrir Diagrama...").triggered.connect(self.on_open)
         file_menu.addAction("&Guardar Diagrama").triggered.connect(self.on_save)
         file_menu.addSeparator()
-        file_menu.addAction("&Generar Código Fortran").triggered.connect(self.on_generate_code)
+        file_menu.addAction("&Generar Código Fortran y DYR").triggered.connect(self.on_generate_code)
         file_menu.addSeparator()
         file_menu.addAction("&Salir").triggered.connect(self.close)
 
@@ -110,7 +113,7 @@ class MainWindow(QMainWindow):
         self.action_show_props.setChecked(True)
         self.action_show_props.triggered.connect(lambda c: self.dock_properties.setVisible(c))
 
-        self.action_show_preview = view_menu.addAction("Vista Previa de Código Fortran")
+        self.action_show_preview = view_menu.addAction("Vista Previa (Fortran y .DYR)")
         self.action_show_preview.setCheckable(True)
         self.action_show_preview.setChecked(False)
         self.action_show_preview.triggered.connect(lambda c: self.dock_code_preview.setVisible(c))
@@ -130,8 +133,9 @@ class MainWindow(QMainWindow):
         # --- SECCIÓN GLOBAL ---
         global_group = QWidget()
         global_layout = QVBoxLayout(global_group)
-        global_layout.addWidget(QLabel("<b>Configuración Global</b>"))
+        global_layout.addWidget(QLabel("<b>Configuración Global del Modelo</b>"))
         form = QFormLayout()
+
         self.subroutine_edit = QLineEdit(self.model_name)
         self.subroutine_edit.textChanged.connect(self.on_model_name_changed)
         form.addRow("Nombre de Subrutina:", self.subroutine_edit)
@@ -142,7 +146,36 @@ class MainWindow(QMainWindow):
         self.type_combo.currentTextChanged.connect(self.on_model_type_changed)
         form.addRow("Tipo de Modelo PSS/E:", self.type_combo)
 
+        # Categoría funcional del modelo
+        self.category_combo = QComboBox()
+        self.category_combo.addItems([
+            "Exciter / AVR (Sistema de Excitación)",
+            "Turbine / Governor (Gobernador / Turbina)",
+            "Power System Stabilizer (PSS)",
+            "Generator / Machine (Generador)",
+            "Load Model (Carga)",
+            "Other / Custom (Personalizado)"
+        ])
+        self.category_combo.setCurrentIndex(0)
+        self.category_combo.currentTextChanged.connect(self.on_model_category_changed)
+        form.addRow("Categoría de Control:", self.category_combo)
+
+        # Parámetros para registro DYR (Barra y Máquina)
+        global_layout.addWidget(QLabel("<br><b>Parámetros de Máquina / Registro .DYR</b>"))
+        dyr_form = QFormLayout()
+
+        self.bus_edit = QLineEdit(str(self.bus_id))
+        self.bus_edit.setPlaceholderText("Ej: 1, 101, etc.")
+        self.bus_edit.textChanged.connect(self.on_bus_id_changed)
+        dyr_form.addRow("Número de Barra (IBUS):", self.bus_edit)
+
+        self.mach_edit = QLineEdit(str(self.machine_id))
+        self.mach_edit.setPlaceholderText("Ej: 1, '1', 'G1', etc.")
+        self.mach_edit.textChanged.connect(self.on_machine_id_changed)
+        dyr_form.addRow("ID de Máquina (ID):", self.mach_edit)
+
         global_layout.addLayout(form)
+        global_layout.addLayout(dyr_form)
         self.main_layout.addWidget(global_group)
 
         self.main_layout.addWidget(QFrame(frameShape=QFrame.HLine, frameShadow=QFrame.Sunken))
@@ -166,8 +199,8 @@ class MainWindow(QMainWindow):
         )
 
     def init_docks(self):
-        # Dock de Vista Previa de Código
-        self.dock_code_preview = QDockWidget("Vista Previa Fortran", self)
+        # Dock de Vista Previa de Código y DYR
+        self.dock_code_preview = QDockWidget("Vista Previa (Fortran y .DYR)", self)
         self.dock_code_preview.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.RightDockWidgetArea)
         self.code_preview = CodePreviewWidget(self)
         self.dock_code_preview.setWidget(self.code_preview)
@@ -193,10 +226,26 @@ class MainWindow(QMainWindow):
     def on_model_name_changed(self, text):
         self.model_name = text.strip() or "USUARIO"
         self.controller.set_model_name(self.model_name)
+        self.update_live_code_and_allocations()
 
     def on_model_type_changed(self, text):
         self.model_type = text
         self.controller.set_model_type(self.model_type)
+        self.update_live_code_and_allocations()
+
+    def on_model_category_changed(self, text):
+        self.model_category = text
+        self.controller.set_model_category(self.model_category)
+
+    def on_bus_id_changed(self, text):
+        self.bus_id = text.strip() or "1"
+        self.controller.set_bus_id(self.bus_id)
+        self.update_live_code_and_allocations()
+
+    def on_machine_id_changed(self, text):
+        self.machine_id = text.strip() or "1"
+        self.controller.set_machine_id(self.machine_id)
+        self.update_live_code_and_allocations()
 
     def on_selection_changed(self):
         try:
@@ -297,6 +346,9 @@ class MainWindow(QMainWindow):
         self.controller.clear()
         self.controller.set_model_name(self.model_name)
         self.controller.set_model_type(self.model_type)
+        self.controller.set_bus_id(self.bus_id)
+        self.controller.set_machine_id(self.machine_id)
+        self.controller.set_model_category(self.model_category)
 
         items = self.scene.items()
         blocks = [item for item in items if isinstance(item, BaseBlock)]
@@ -321,8 +373,14 @@ class MainWindow(QMainWindow):
             self.block_counts = {}
             self.model_name = model.model_name
             self.model_type = model.model_type
+            self.bus_id = model.bus_id
+            self.machine_id = model.machine_id
+            self.model_category = model.model_category
+
             self.subroutine_edit.setText(self.model_name)
             self.type_combo.setCurrentText(self.model_type)
+            self.bus_edit.setText(str(self.bus_id))
+            self.mach_edit.setText(str(self.machine_id))
 
             id_to_block = {}
             for b_id, b_model in model.blocks.items():
@@ -342,13 +400,15 @@ class MainWindow(QMainWindow):
             self.update_live_code_and_allocations()
 
     def update_live_code_and_allocations(self):
-        """Genera el código y actualiza la vista previa y tabla si los paneles están visibles."""
+        """Genera el código Fortran y el archivo DYR, actualizando la vista previa y la tabla."""
         try:
             self.sync_model_from_scene()
             diagram_data = self.controller.get_diagram_data()
             if diagram_data["blocks"]:
                 code = generate_code(diagram_data)
+                dyr_code = generate_dyr(diagram_data, bus_id=self.bus_id, machine_id=self.machine_id, save_file=False)
                 self.code_preview.set_code(code)
+                self.code_preview.set_dyr(dyr_code)
                 self._sync_allocations_from_diagram(diagram_data)
         except Exception:
             pass
@@ -406,13 +466,19 @@ class MainWindow(QMainWindow):
             return
 
         code = generate_code(diagram_data)
+        dyr_code = generate_dyr(diagram_data, bus_id=self.bus_id, machine_id=self.machine_id, save_file=True)
+
         self.code_preview.set_code(code)
+        self.code_preview.set_dyr(dyr_code)
         self.dock_code_preview.show()
         self.action_show_preview.setChecked(True)
         QMessageBox.information(
             self,
-            "Código Generado con Éxito",
-            f"Se ha generado la subrutina '{self.model_name}.f90'.\nPuede verla y exportarla en el panel de Vista Previa.",
+            "Código y DYR Generados con Éxito",
+            f"Se han generado:\n"
+            f"1. Subrutina Fortran: '{self.model_name}.f90'\n"
+            f"2. Registro PSS/E: '{self.model_name}.dyr'\n\n"
+            f"Puede revisarlos y exportarlos en el panel de Vista Previa.",
         )
 
 

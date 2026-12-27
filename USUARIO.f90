@@ -14,27 +14,30 @@ SUBROUTINE USUARIO(MC, ISLOT)
 
     SELECT CASE(MODE)
     CASE(1) ! INCIALIZACION
-        V_OUTPUT1 = GET_SIGNAL('OUTPUT', 1, '1')
+        V_OUTPUT1 = EFD(I)
         V_LAG11 = V_OUTPUT1
         V_SUM1 = LAG_MODE1(CON(J+2), CON(J+3), V_LAG11, K+0, IERR)
         ! SUM mode 1: target_in_var = V_SUM1 - sum(others)
         V_INPUT2 = V_GAIN1 / -1.0
-        ! Input INPUT2 initialized to V_INPUT2
-        ! Input INPUT1 initialized to V_INPUT1
+        V_INPUT2 = VREF(I)
+        ! Input INPUT2 initialized from VREF(I)
+        V_INPUT1 = CABS(VOLT(NUMTRM(I)))
+        ! Input INPUT1 initialized from CABS(VOLT(NUMTRM(I)))
     CASE(2) ! CALCULO DE DERIVADAS
-        V_INPUT1 = GET_SIGNAL('INPUT', 1, '1')
-        V_INPUT2 = GET_SIGNAL('INPUT', 1, '1')
+        V_INPUT1 = CABS(VOLT(NUMTRM(I)))
+        V_INPUT2 = VREF(I)
         V_GAIN1 = V_INPUT2 * -1.0
         V_SUM1 = V_GAIN1 + V_INPUT1
         V_LAG11 = LAG_MODE2(CON(J+2), CON(J+3), V_SUM1, K+0)
+        EFD(I) = V_LAG11
         V_OUTPUT1 = V_LAG11
     CASE(3) ! CALCULO DE LAS SALIDAS
-        V_INPUT1 = GET_SIGNAL('INPUT', 1, '1')
-        V_INPUT2 = GET_SIGNAL('INPUT', 1, '1')
+        V_INPUT1 = CABS(VOLT(NUMTRM(I)))
+        V_INPUT2 = VREF(I)
         V_GAIN1 = V_INPUT2 * -1.0
         V_SUM1 = V_GAIN1 + V_INPUT1
         V_LAG11 = LAG_MODE3(CON(J+2), CON(J+3), V_SUM1, K+0)
-        VAR(1) = V_LAG11
+        EFD(I) = V_LAG11
         V_OUTPUT1 = V_LAG11
     CASE(4) ! ESPACIOS PARA INTEGRACION
         NINTEG=MAX(NINTEG, K + 0)

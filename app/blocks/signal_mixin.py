@@ -28,6 +28,47 @@ class SignalBlockMixin:
         else:
             return "INDEX_ONLY"
 
+    @classmethod
+    def format_signal_access(cls, cfg):
+        """
+        Retorna la expresion Fortran correcta para acceder al arreglo PSS/E
+        segun el tipo de señal seleccionado y su indexacion (indice directo o maquina/barra).
+        """
+        stype = cfg.get("type", "VAR")
+        use_id = cfg.get("id_mode", False)
+        cat = cls().get_category(stype) if hasattr(cls, 'get_category') else "INDEX_ONLY"
+        
+        # Caso 1: Indexación directa (por índice/offset)
+        if not use_id or cat == "INDEX_ONLY":
+            idx = cfg.get("index", "1")
+            return f"{stype}({idx})"
+
+        # Caso 2: Indexación por Barra o Máquina
+        bus = cfg.get("bus_num", "1")
+        mach = cfg.get("machine_id", "1")
+
+        # Tensión de barra compleja en PSS/E: CABS(VOLT(NUMTRM(I))) o CABS(VOLT(bus))
+        if stype == "VOLT":
+            # Si el bus es el índice por defecto de la máquina I
+            if str(bus).strip() in ["1", "I"]:
+                return "CABS(VOLT(NUMTRM(I)))"
+            return f"CABS(VOLT({bus}))"
+
+        # Otras variables de barra
+        if cat == "BUS_ONLY":
+            if str(bus).strip() in ["1", "I"]:
+                return f"{stype}(NUMTRM(I))"
+            return f"{stype}({bus})"
+
+        # Variables indexadas por máquina (EFD, PELEC, QELEC, SPEED, VREF, etc.)
+        if cat == "MACHINE":
+            if str(bus).strip() in ["1", "I"] and str(mach).strip() in ["1", "''", ""]:
+                return f"{stype}(I)"
+            # Si se especifica una barra/ID particular
+            return f"{stype}({bus})"
+
+        return f"{stype}({cfg.get('index', '1')})"
+
     def update_signal_title(self, prefix):
         text = f"{prefix}: {self.signal_type}\n"
         cat = self.get_category(self.signal_type)

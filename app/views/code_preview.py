@@ -1,7 +1,8 @@
 # code_preview.py
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPlainTextEdit, 
-    QPushButton, QMessageBox, QFileDialog, QApplication
+    QPushButton, QMessageBox, QFileDialog, QApplication,
+    QTabWidget, QLabel
 )
 from PyQt5.QtGui import QFont, QColor, QTextCharFormat, QSyntaxHighlighter
 from PyQt5.QtCore import Qt, QRegExp
@@ -26,11 +27,12 @@ class FortranSyntaxHighlighter(QSyntaxHighlighter):
         for kw in keywords:
             self.rules.append((QRegExp(kw, Qt.CaseInsensitive), kw_fmt))
 
-        # Arreglos clave de PSS/E (CON, ICON, STATE, DSTATE, VAR)
+        # Arreglos clave de PSS/E (CON, ICON, STATE, DSTATE, VAR, VOLT, EFD, etc.)
         psse_fmt = QTextCharFormat()
         psse_fmt.setForeground(QColor("#795E26"))  # Ocre
         psse_fmt.setFontWeight(QFont.Bold)
-        for pv in [r"\bCON\b", r"\bICON\b", r"\bSTATE\b", r"\bDSTATE\b", r"\bVAR\b"]:
+        for pv in [r"\bCON\b", r"\bICON\b", r"\bSTATE\b", r"\bDSTATE\b", r"\bVAR\b",
+                   r"\bVOLT\b", r"\bEFD\b", r"\bVREF\b", r"\bPELEC\b", r"\bQELEC\b"]:
             self.rules.append((QRegExp(pv, Qt.CaseInsensitive), psse_fmt))
 
         # Números
@@ -61,41 +63,88 @@ class FortranSyntaxHighlighter(QSyntaxHighlighter):
 
 
 class CodePreviewWidget(QWidget):
+    """Widget que muestra tanto la subrutina Fortran como el registro .DYR generado en pestañas."""
     def __init__(self, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
+
+        self.tabs = QTabWidget()
+
+        # --- Pestaña 1: Código Fortran ---
+        fortran_tab = QWidget()
+        fortran_layout = QVBoxLayout(fortran_tab)
+        fortran_layout.setContentsMargins(4, 4, 4, 4)
 
         self.editor = QPlainTextEdit()
         self.editor.setFont(QFont("Consolas", 10))
         self.editor.setReadOnly(True)
         self.editor.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.highlighter = FortranSyntaxHighlighter(self.editor.document())
+        fortran_layout.addWidget(self.editor)
 
-        btn_layout = QHBoxLayout()
-        self.btn_copy = QPushButton("Copiar Código")
-        self.btn_save = QPushButton("Exportar archivo .f")
+        f_btn_layout = QHBoxLayout()
+        self.btn_copy_f = QPushButton("Copiar Código Fortran")
+        self.btn_save_f = QPushButton("Exportar archivo .f90")
+        self.btn_copy_f.clicked.connect(self.copy_fortran_to_clipboard)
+        self.btn_save_f.clicked.connect(self.save_fortran_to_file)
+        f_btn_layout.addStretch()
+        f_btn_layout.addWidget(self.btn_copy_f)
+        f_btn_layout.addWidget(self.btn_save_f)
+        fortran_layout.addLayout(f_btn_layout)
 
-        self.btn_copy.clicked.connect(self.copy_to_clipboard)
-        self.btn_save.clicked.connect(self.save_to_file)
+        self.tabs.addTab(fortran_tab, "Subrutina Fortran (.f90)")
 
-        btn_layout.addStretch()
-        btn_layout.addWidget(self.btn_copy)
-        btn_layout.addWidget(self.btn_save)
+        # --- Pestaña 2: Registro DYR ---
+        dyr_tab = QWidget()
+        dyr_layout = QVBoxLayout(dyr_tab)
+        dyr_layout.setContentsMargins(4, 4, 4, 4)
 
-        layout.addWidget(self.editor)
-        layout.addLayout(btn_layout)
+        self.dyr_editor = QPlainTextEdit()
+        self.dyr_editor.setFont(QFont("Consolas", 10))
+        self.dyr_editor.setReadOnly(True)
+        self.dyr_editor.setLineWrapMode(QPlainTextEdit.NoWrap)
+        dyr_layout.addWidget(self.dyr_editor)
+
+        dyr_btn_layout = QHBoxLayout()
+        self.btn_copy_dyr = QPushButton("Copiar Registro DYR")
+        self.btn_save_dyr = QPushButton("Exportar archivo .dyr")
+        self.btn_copy_dyr.clicked.connect(self.copy_dyr_to_clipboard)
+        self.btn_save_dyr.clicked.connect(self.save_dyr_to_file)
+        dyr_btn_layout.addStretch()
+        dyr_btn_layout.addWidget(self.btn_copy_dyr)
+        dyr_btn_layout.addWidget(self.btn_save_dyr)
+        dyr_layout.addLayout(dyr_btn_layout)
+
+        self.tabs.addTab(dyr_tab, "Registro PSS/E (.dyr)")
+
+        layout.addWidget(self.tabs)
 
     def set_code(self, code_str: str):
-        """Método público para inyectar el código generado"""
+        """Método público para inyectar el código Fortran generado"""
         self.editor.setPlainText(code_str)
 
-    def copy_to_clipboard(self):
-        QApplication.clipboard().setText(self.editor.toPlainText())
-        QMessageBox.information(self, "Portapapeles", "Código copiado exitosamente.")
+    def set_dyr(self, dyr_str: str):
+        """Método público para inyectar el contenido del archivo DYR generado"""
+        self.dyr_editor.setPlainText(dyr_str)
 
-    def save_to_file(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Guardar Subrutina", "", "Archivos Fortran (*.f *.f90)")
+    def copy_fortran_to_clipboard(self):
+        QApplication.clipboard().setText(self.editor.toPlainText())
+        QMessageBox.information(self, "Portapapeles", "Código Fortran copiado exitosamente.")
+
+    def save_fortran_to_file(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Guardar Subrutina Fortran", "", "Archivos Fortran (*.f90 *.f)")
         if path:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(self.editor.toPlainText())
-            QMessageBox.information(self, "Guardado", f"Archivo guardado en:\n{path}")
+            QMessageBox.information(self, "Guardado", f"Archivo Fortran guardado en:\n{path}")
+
+    def copy_dyr_to_clipboard(self):
+        QApplication.clipboard().setText(self.dyr_editor.toPlainText())
+        QMessageBox.information(self, "Portapapeles", "Registro DYR copiado exitosamente.")
+
+    def save_dyr_to_file(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Guardar Archivo DYR", "", "Archivos PSS/E Dynamics (*.dyr *.txt)")
+        if path:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(self.dyr_editor.toPlainText())
+            QMessageBox.information(self, "Guardado", f"Archivo DYR guardado en:\n{path}")

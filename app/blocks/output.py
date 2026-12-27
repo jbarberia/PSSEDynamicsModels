@@ -55,11 +55,8 @@ class OutputBlock(BaseBlock, SignalBlockMixin):
     @staticmethod
     def get_mode1_code(cfg, out_var, target_in_var, k_idx):
         code_lines = []
-        idx = cfg.get('index', 1)
-        if cfg.get("id_mode"):
-             code_lines.append(f"{out_var} = GET_SIGNAL('{cfg.get('type')}', {cfg.get('bus_num', 0)}, '{cfg.get('machine_id', '')}')")
-        else:
-             code_lines.append(f"{out_var} = {cfg.get('type', 'VAR')}({idx})")
+        sig_expr = SignalBlockMixin.format_signal_access(cfg)
+        code_lines.append(f"{out_var} = {sig_expr}")
         
         if target_in_var:
             code_lines.append(f"{target_in_var} = {out_var}")
@@ -68,13 +65,14 @@ class OutputBlock(BaseBlock, SignalBlockMixin):
     @staticmethod
     def get_mode2_code(cfg, in_vars, out_var, k_idx):
         in_val = in_vars.get(0, "0.0")
-        return [f"{out_var} = {in_val}"]
+        sig_expr = SignalBlockMixin.format_signal_access(cfg)
+        return [f"{sig_expr} = {in_val}", f"{out_var} = {in_val}"]
 
     @staticmethod
     def get_mode3_code(cfg, in_vars, out_var, k_idx):
-        idx = cfg.get('index', 1)
         in_val = in_vars.get(0, "0.0")
-        return [f"VAR({idx}) = {in_val}", f"{out_var} = {in_val}"]
+        sig_expr = SignalBlockMixin.format_signal_access(cfg)
+        return [f"{sig_expr} = {in_val}", f"{out_var} = {in_val}"]
 
     @staticmethod
     def get_mode8_code(cfg, j_idx):

@@ -79,7 +79,9 @@ def generate_fortran_block_code(block, inputs_map, all_blocks, mode, k_idx, con_
     b_type = block['type']
     b_id = block['id']
     cfg = dict(block['config'])
-    cfg['type'] = b_type
+    cfg['block_type'] = b_type
+    if 'type' not in cfg:
+        cfg['type'] = b_type
     cfg['block_id'] = b_id
     
     # Resolve input variables
@@ -198,5 +200,98 @@ def translate_to_fortran(diagram_data):
 
 
 
+def get_model_con_values(diagram_data):
+    """
+    Extrae la lista ordenada de valores para los parámetros CON definidos en el diagrama.
+    Retorna una lista de tuplas (nombre_parametro, valor_str).
+    """
+    resolver = GraphResolver(diagram_data)
+    order = resolver.get_execution_order()
+    con_list = []
+    
+    for block_id in order:
+        block = resolver.blocks[block_id]
+        b_type = block['type']
+        cfg = block.get('config', {})
+        
+        if b_type == "GAIN":
+            val = cfg.get("gain", "1.0")
+            con_list.append((f"{block_id} GAIN", val))
+        elif b_type == "INTEGRATOR":
+            val = cfg.get("ti", "1.0")
+            con_list.append((f"{block_id} TI", val))
+        elif b_type == "LAG 1":
+            con_list.append((f"{block_id} KI", cfg.get("ki", "1.0")))
+            con_list.append((f"{block_id} TI", cfg.get("ti", "1.0")))
+        elif b_type == "WASHOUT":
+            con_list.append((f"{block_id} KI", cfg.get("ki", "1.0")))
+            con_list.append((f"{block_id} TI", cfg.get("ti", "1.0")))
+        elif b_type == "LEAD LAG":
+            con_list.append((f"{block_id} KI", cfg.get("ki", "1.0")))
+            con_list.append((f"{block_id} T1", cfg.get("t1", "1.0")))
+            con_list.append((f"{block_id} T2", cfg.get("t2", "1.0")))
+        elif b_type == "PI":
+            con_list.append((f"{block_id} KP", cfg.get("kp", "1.0")))
+            con_list.append((f"{block_id} KI", cfg.get("ki", "1.0")))
+        elif b_type == "PID":
+            con_list.append((f"{block_id} KP", cfg.get("kp", "1.0")))
+            con_list.append((f"{block_id} KI", cfg.get("ki", "1.0")))
+            con_list.append((f"{block_id} KD", cfg.get("kd", "1.0")))
+            con_list.append((f"{block_id} TD", cfg.get("td", "0.1")))
+            
+    return con_list
+
+
+def generate_dyr(diagram_data, bus_id=None, machine_id=None, save_file=True):
+    """
+    Genera el registro .dyr correspondiente al modelo de dinámica para PSS/E.
+    Formato estándar PSS/E:
+    IBUS 'MODEL_NAME' ID CON_1 CON_2 ... CON_N /
+    """
+    model_name = diagram_data.get("model_name", "USUARIO").strip() or "USUARIO"
+    bus = str(bus_id if bus_id is not None else diagram_data.get("bus_id", "1")).strip() or "1"
+    mach = str(machine_id if machine_id is not None else diagram_data.get("machine_id", "1")).strip() or "1"
+    # Formatear el identificador de máquina con comillas si no las tiene ya
+    clean_mach = mach.replace("'", "")
+    
+    con_entries = get_model_con_values(diagram_data)
+    
+    # Formatear los valores de CON como números de punto flotante o literales
+    formatted_con_vals = []
+    for name, val in con_entries:
+        try:
+            f_val = float(val)
+            formatted_con_vals.append(f"{f_val:.4f}")
+        except (ValueError, TypeError):
+            formatted_con_vals.append(str(val))
+            
+    # Construcción de la línea de texto DYR
+    # Por legibilidad y límite de columnas PSS/E, podemos agrupar de hasta 5 o 6 valores por línea
+    header = f"{bus} '{model_name}' '{clean_mach}'"
+    if not formatted_con_vals:
+        dyr_text = f"{header} /"
+    else:
+        con_lines = []
+        chunk_size = 5
+        # Primer renglón
+        first_chunk = formatted_con_vals[:chunk_size]
+        con_lines.append(f"{header}   " + "   ".join(first_chunk))
+        
+        # Renglones subsiguientes
+        for i in range(chunk_size, len(formatted_con_vals), chunk_size):
+            chunk = formatted_con_vals[i:i+chunk_size]
+            con_lines.append("       " + "   ".join(chunk))
+            
+        con_lines[-1] += " /"
+        dyr_text = "\n".join(con_lines)
+
+    if save_file:
+        with open(f"{model_name}.dyr", "w") as f:
+            f.write(dyr_text + "\n")
+            
+    return dyr_text
+
+
 def generate_code(diagram_data):
     return translate_to_fortran(diagram_data)
+

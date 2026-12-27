@@ -22,9 +22,13 @@ Esta herramienta permite:
    - `MODE 3`: Cálculo de variables de salida algebraicas (`VAR`).
    - `MODE 4`: Reserva de espacio para variables de estado integradas (`NINTEG = MAX(NINTEG, K + n)`).
    - `MODE 8`: Descripción de parámetros en constantes (`CON_DSCRPT`).
-4. **Inspeccionar y editar asignaciones PSS/E en tiempo real**:
+4. **Generar el registro `.DYR` para PSS/E en función de la máquina/barra**:
+   - Asignación de **Número de Barra (`IBUS`)** y **Identificador de Máquina (`ID`)**.
+   - Formateo automático de la línea dinámica PSS/E: `IBUS 'MODEL_NAME' ID CON_1 CON_2 ... CON_N /`.
+   - Generación simultánea del archivo `.dyr` junto con el archivo Fortran `.f90`.
+5. **Inspeccionar y editar asignaciones PSS/E en tiempo real**:
    - Mapeo automático de arreglos estándar: `CON` (base $J$), `ICON` (base $M$), `STATE` (base $K$) y `VAR` (base $L$).
-   - Vista previa con resaltado de sintaxis Fortran en tiempo real y exportación directa a archivos `.f` o `.f90`.
+   - Vista previa con pestañas tanto para el código Fortran como para el registro `.dyr`, con opciones de copiado al portapapeles y exportación a disco.
 
 ---
 
@@ -102,7 +106,7 @@ python main.py
 
 ### Flujo de trabajo básico
 1. **Configuración Global**:
-   - En el panel de **Propiedades**, asigna el **Nombre de la Subrutina** (por ejemplo `SEXS`) y selecciona el **Tipo de Modelo PSS/E** (como `USRMDL`, `USRLOD`, etc.).
+   - En el panel de **Propiedades**, asigna el **Nombre de la Subrutina** (por ejemplo `SEXS`), el **Tipo de Modelo PSS/E** (como `USRMDL`), la **Categoría de Control** (Excitador, Gobernador, PSS, etc.), y los datos de máquina: **Número de Barra (`IBUS`)** y **ID de Máquina (`ID`)**.
 2. **Construir el Diagrama**:
    - Usa el menú **Bloques** para insertar bloques de control o bloques de señales (`INPUT`/`OUTPUT`).
    - Conecta un bloque arrastrando con el ratón desde el puerto de salida rojo hasta el puerto de entrada verde de otro bloque.
@@ -110,6 +114,6 @@ python main.py
    - Haz doble clic sobre un bloque o selecciónalo para ajustar sus ganancias, constantes de tiempo y límites (*Windup* / *Non-Windup*).
 4. **Guardar / Cargar**:
    - Guarda tu diseño en formato JSON desde **Archivo > Guardar Diagrama**. Puedes abrir ejemplos como `sexs.json`.
-5. **Generar y Exportar Código**:
-   - Selecciona **Archivo > Generar Código Fortran** (o activa la vista previa desde el menú **Ver > Vista Previa de Código Fortran**).
-   - Podrás revisar el código generado, copiarlo al portapapeles o exportarlo como archivo `.f` / `.f90` listo para compilar con el entorno de PSS/E.
+5. **Generar y Exportar Código y DYR**:
+   - Selecciona **Archivo > Generar Código Fortran y DYR** (o activa la vista previa desde **Ver > Vista Previa (Fortran y .DYR)**).
+   - Podrás revisar el código Fortran `.f90` y la línea del archivo `.dyr`, copiarlos al portapapeles o exportarlos directamente como archivos listos para usar en tus simulaciones de PSS/E.

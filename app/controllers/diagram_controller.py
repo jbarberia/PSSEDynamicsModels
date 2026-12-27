@@ -12,6 +12,15 @@ class DiagramController:
     def set_model_type(self, m_type):
         self.model.model_type = m_type
 
+    def set_bus_id(self, bus_id):
+        self.model.bus_id = str(bus_id)
+
+    def set_machine_id(self, machine_id):
+        self.model.machine_id = str(machine_id)
+
+    def set_model_category(self, category):
+        self.model.model_category = str(category)
+
     def is_id_available(self, block_id):
         return block_id not in self.model.blocks
 
@@ -55,11 +64,14 @@ class DiagramController:
         self.clear()
         self.model.model_name = data.get("model_name", "USUARIO")
         self.model.model_type = data.get("model_type", "USRMDL")
+        self.model.bus_id = str(data.get("bus_id", "1"))
+        self.model.machine_id = str(data.get("machine_id", "1"))
+        self.model.model_category = str(data.get("model_category", "Exciter"))
         
-        for b_data in data["blocks"]:
-            self.model.add_block(b_data["id"], b_data["type"], b_data["x"], b_data["y"], b_data["config"])
+        for b_data in data.get("blocks", []):
+            self.model.add_block(b_data["id"], b_data["type"], b_data["x"], b_data["y"], b_data.get("config", {}))
         
-        for c_data in data["connections"]:
+        for c_data in data.get("connections", []):
             self.model.add_connection(c_data["from_block"], c_data["to_block"], c_data["to_port_index"])
         
         return self.model

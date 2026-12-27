@@ -54,14 +54,13 @@ class InputBlock(BaseBlock, SignalBlockMixin):
 
     @staticmethod
     def get_mode1_code(cfg, out_var, target_in_var, k_idx):
-        return [f"! Input {cfg.get('block_id')} initialized to {out_var}"]
+        src_expr = SignalBlockMixin.format_signal_access(cfg)
+        return [f"{out_var} = {src_expr}", f"! Input {cfg.get('block_id')} initialized from {src_expr}"]
 
     @staticmethod
     def get_mode2_code(cfg, in_vars, out_var, k_idx):
-        if cfg.get("id_mode"):
-            return [f"{out_var} = GET_SIGNAL('{cfg.get('type')}', {cfg.get('bus_num', 0)}, '{cfg.get('machine_id', '')}')"]
-        else:
-            return [f"{out_var} = {cfg.get('type', 'VAR')}({cfg.get('index', 1)})"]
+        src_expr = SignalBlockMixin.format_signal_access(cfg)
+        return [f"{out_var} = {src_expr}"]
 
     @staticmethod
     def get_mode3_code(cfg, in_vars, out_var, k_idx):
