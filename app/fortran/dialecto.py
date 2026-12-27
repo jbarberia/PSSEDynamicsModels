@@ -20,15 +20,16 @@ def _llave(t, i):
 
 class Dialecto:
     def __init__(self, version, var="MC", guarda=None):
-        """var: índice del equipo en la subrutina. guarda: {campo de identificación: acceso al ICON que lo guarda}"""
+        """var: índice del equipo en la subrutina. guarda: {campo de identificación: cómo se lee: un ICON o el encabezado}"""
         if version not in (34, 36):
             raise ValueError("Versión de PSSE no admitida: %s" % version)
+        self.modulo = []                   # USE que se agregan a los de siempre
         self.version, self.nuevo, self.var, self.guarda = version, version == 36, var, guarda or {}
 
     # bloque de declaraciones iniciales
     @property
     def inicio(self):
-        return ["USE PSSDM", "USE ELEMBLOCKS", "", "IMPLICIT NONE"] if self.nuevo else ["INCLUDE 'COMON4.INS'"]
+        return self.modulo + ["USE PSSDM", "USE ELEMBLOCKS", "", "IMPLICIT NONE"] if self.nuevo else self.modulo + ["INCLUDE 'COMON4.INS'"]
 
     def lee(self, arreglo, indice):
         return ("GET_%s(%s)" if self.nuevo else "%s(%s)") % (arreglo, indice)

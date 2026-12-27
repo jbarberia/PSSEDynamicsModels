@@ -1,7 +1,8 @@
 """Equipos a los que se conecta un modelo: argumentos de la subrutina, dónde están sus datos, cómo se sabe si está en servicio y su registro .dyr.
 
 En las plantillas, {NOMBRE} es el arreglo de PSSE con el índice del equipo, {NOMBRE:IB} con otro índice y {#CAMPO} el ICON que guarda un dato de
-identificación. PSSE no le dice al modelo todos los datos de su equipo (por ejemplo, las barras de una rama): esos (`guarda`) van en ICON propios.
+identificación. PSSE no le pasa al modelo todos los datos de su equipo. En ramas y transformadores se leen del encabezado del .dyr, que queda en el
+módulo DYNAMICS (`cabeza`, ver CABEZA); en relés de línea y máquinas de inducción van en ICON propios (`guarda`).
 Medido en PSSE 34 y 36: CURNT sólo existe en el T-ENTRY; en MODE 1 el T-ENTRY se llama antes que el programa principal."""
 from collections import OrderedDict, namedtuple
 
@@ -21,15 +22,26 @@ CAMPOS = OrderedDict([
 ])
 
 
+# dónde deja PSSE los datos del encabezado. Medido en 34 y 36: números de barra externos, en el orden del .dyr, también al volver de un snapshot.
+# El identificador ocupa 2 caracteres de los 12; el tercero es un nulo, que corta los mensajes
+CABEZA = {"BARRA": "CCTBUS1", "BARRA2": "CCTBUS2", "BARRA3": "CCTBUS3", "ID": "CCTDVID"}
+
+
 class Equipo:
     def __init__(self, titulo, var, indices, campos, registro, barra, fuera="", args=("ISLOT",), numero="NUMBUS(ABS(IB))", id="", lee=(),
-                 guarda=(), enteros=(), previo=(), largo=2):
+                 guarda=(), enteros=(), previo=(), largo=2, cabeza=()):
         """indices: arreglo, o los cuatro accesos J K L M. barra, fuera y registro: texto, o {34: ..., 36: ...}.
         numero e id: con qué se nombra en los avisos. lee: campo -> expresión. enteros: variables locales que hacen falta."""
         self.titulo, self.var, self.indices, self.campos = titulo, var, indices, campos
         self._registro, self._barra, self._fuera = registro, barra, fuera
         self.args, self.numero, self._id = args, numero, id
         self.lee, self.guarda, self.enteros, self.previo, self.largo = dict(lee), guarda, enteros, previo, largo
+        self.cabeza = cabeza
+
+    @property
+    def propios(self):
+        """Datos que los bloques pueden usar con el nombre EQ_<campo>."""
+        return self.guarda + self.cabeza
 
     @staticmethod
     def _v(x, version):
@@ -97,12 +109,12 @@ EQUIPOS = OrderedDict([
                      id={34: "'  '", 36: "{SWSHID}"})),
     ("IND", Equipo("Máquina de inducción", "IMC", "STRTIM", ("BARRA", "ID"), _USR % "USRIMC", "IB = {NUMIMC}", "IB <= 0", id="{#ID}", guarda=("ID",))),
     ("RAMA", Equipo("Rama", "KM", "STRTCCT", ("BARRA", "BARRA2", "ID"), "{BARRA} 'USRBRN' {BARRA2} '{ID}' {M}", _IB_ICON, "IB <= 0",
-                    numero="{#BARRA}", id="{#ID}", guarda=("BARRA", "BARRA2", "ID"))),
+                    numero="{#BARRA}", id="{#ID}", cabeza=("BARRA", "BARRA2", "ID"))),
     ("TRAFO2", Equipo("Transformador de dos arrollamientos", "KM", "STRTCCT", ("BARRA", "BARRA2", "ID"), "{BARRA} 'USR2WT' {BARRA2} '{ID}' {M}",
-                      _IB_ICON, "IB <= 0", numero="{#BARRA}", id="{#ID}", guarda=("BARRA", "BARRA2", "ID"))),
+                      _IB_ICON, "IB <= 0", numero="{#BARRA}", id="{#ID}", cabeza=("BARRA", "BARRA2", "ID"))),
     ("TRAFO3", Equipo("Transformador de tres arrollamientos", "KM", "STRTCCT", ("BARRA", "BARRA2", "BARRA3", "ID"),
                       "{BARRA} 'USR3WT' {BARRA2} {BARRA3} '{ID}' {M}", _IB_ICON, "IB <= 0", numero="{#BARRA}", id="{#ID}",
-                      guarda=("BARRA", "BARRA2", "BARRA3", "ID"))),
+                      cabeza=("BARRA", "BARRA2", "BARRA3", "ID"))),
     ("BUS", Equipo("Barra", "KM", "STRTCCT", ("BARRA",), "{BARRA} 'USRBUS' {M}", "IB = KM", "IB <= 0 .OR. {JCODE:MAX(IB, 1)} > 3")),
     ("MISC", Equipo("Ninguno (misceláneo)", "MINS", "STRTCCT", ("INSTANCIA",), "{INSTANCIA} 'USRMSC' {M}", "IB = 0", numero="MINS",
                     lee={"INSTANCIA": "MINS"})),

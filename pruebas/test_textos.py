@@ -176,10 +176,11 @@ def test_los_datos_del_equipo_se_cargan_una_sola_vez(version):
     r = generar(d, version)
     assert not r.mensajes
     dyr = r.dyr.split()
-    assert dyr[:5] == ["70", "'USR3WT'", "80", "90", "'T1'"] and dyr[8:12] == ["6", "2", "0", "7"]
-    assert dyr[14:18] == ["70", "80", "90", "'T1'"] and [dyr.count(x) for x in ("70", "80", "90", "'T1'")] == [2] * 4       # encabezado e ICON
-    lee = "GET_ICON(%s)" if version == 36 else "ICON(%s)"
-    assert "CALL BLQ_MIDE(2, %s, %s, %s, " % tuple(lee % ("M+%d" % n) for n in (2, 3, 4)) in r.codigo
+    assert dyr[:5] == ["70", "'USR3WT'", "80", "90", "'T1'"] and dyr[8:12] == ["2", "2", "0", "7"]
+    assert [dyr.count(x) for x in ("70", "80", "90", "'T1'")] == [1] * 4
+    assert "CALL BLQ_MIDE(2, CCTBUS1(ISLOT), CCTBUS2(ISLOT), CCTBUS3(ISLOT), CCTDVID(ISLOT)(1:2), " in r.codigo
+    assert r.codigo.count("CCTDVID(ISLOT)") == r.codigo.count("CCTDVID(ISLOT)(1:2)")
+    assert r.codigo.count("USE DYNAMICS, ONLY: CCTBUS1, CCTBUS2, CCTBUS3, CCTDVID") == 2           # la subrutina y su T-ENTRY
     d.icon.append(FilaIcon("EQ_ID", "1"))
     assert any("EQ_ID" in m.texto and m.nivel == "error" for m in generar(d, version).mensajes)
     d.icon.pop()

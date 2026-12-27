@@ -4,7 +4,7 @@ import textwrap
 import unicodedata
 from collections import namedtuple
 
-from ..catalogo import CAMPOS, CLASES, ENTRADAS, EQUIPOS, INICIAL_CC, JUEGOS, OPCIONALES, SALIDAS, TIMERS
+from ..catalogo import CABEZA, CAMPOS, CLASES, ENTRADAS, EQUIPOS, INICIAL_CC, JUEGOS, OPCIONALES, SALIDAS, TIMERS
 from ..nucleo.documento import NOMBRE
 from ..nucleo.expresiones import ErrorExpresion, nombres_en, nombres_param, puntos, real, texto_de, traducir, valor_icon
 from ..nucleo.plano import aplanar
@@ -57,6 +57,9 @@ class _Generador:
         self.d = Dialecto(version, self.q.var, {k: ("%s" if CAMPOS[k].clase == "barra" else "CHRICN|%s") % pos("M", n + i)
                                                 for i, k in enumerate(self.q.guarda)})
         self.d.guarda = {k: self.d.lee("CHRICN", x[7:]) if x.startswith("CHRICN|") else self.d.lee("ICON", x) for k, x in self.d.guarda.items()}
+        if self.q.cabeza:
+            self.d.guarda.update({k: CABEZA[k] + ("(ISLOT)(1:2)" if k == "ID" else "(ISLOT)") for k in self.q.cabeza})
+            self.d.modulo = ["USE DYNAMICS, ONLY: " + ", ".join(CABEZA[k] for k in self.q.cabeza)]
         self.modo = self.clase.modo
         self.reserva = R.RESERVA.get(self.clase.equipo, ()) if self.modo in ("inyecta", "control") else ()
         self.mensajes, self.arriba, self.senales, self.final = [], None, [], []
@@ -116,10 +119,10 @@ class _Generador:
                         real(self.valor[f.nombre])
                 except (ValueError, OverflowError):
                     self.error("%s %s: valor no válido «%s»" % (clase, f.nombre, f.valor))
-        for n, k in enumerate(self.q.guarda, len(doc.icon)):          # los datos del equipo se usan como un ICON más
+        for k in self.q.propios:          # los datos del equipo se usan como un ICON más
             if "EQ_" + k in self.lugar:
                 self.error("«EQ_%s» no se puede usar en la planilla: es un dato del equipo" % k)
-            self.lugar["EQ_" + k] = ("ICON", n)
+            self.lugar["EQ_" + k] = ("ICON", self.d.guarda[k])
             self.valor["EQ_" + k] = int(self.sitio[k]) if CAMPOS[k].clase == "barra" else str(self.sitio[k])
         self._mal_planilla = len(self.mensajes) > antes
 
@@ -129,6 +132,8 @@ class _Generador:
     def _dato(self, nombre):
         """(clase, cómo se lee) de una fila de la planilla. La clase de un ICON de texto es TEXTO."""
         clase, n = self.lugar[nombre]
+        if isinstance(n, str):             # dato del equipo: n ya es cómo se lee
+            return "TEXTO" if self._es_texto(nombre) else "ICON", n
         return ("CON", self.d.con(n)) if clase == "CON" else ("TEXTO", self.d.lee("CHRICN", pos("M", n))) if self._es_texto(nombre) else ("ICON", self.d.icon(n))
 
     def _constante(self, c):
@@ -152,8 +157,8 @@ class _Generador:
             raise ErrorExpresion("«%s» no está en la planilla de CON e ICON" % nombre)
         if self._es_texto(nombre):
             raise ErrorExpresion("«%s» es un texto y acá va un número" % nombre)
-        clase, n = self.lugar[nombre]
-        return self.d.con(n) if clase == "CON" else "REAL(%s)" % self.d.icon(n)
+        clase, x = self._dato(nombre)
+        return x if clase == "CON" else "REAL(%s)" % x
 
     def _parametros(self):
         self.p, usados = {}, set()
@@ -192,7 +197,7 @@ class _Generador:
                     elif self._es_texto(v):
                         self.error("%s: «%s» es un texto y acá va un número" % (c.id, v), c.id)
                     else:
-                        q[p.nombre] = self.d.icon(self.lugar[v][1])
+                        q[p.nombre] = self._dato(v)[1]
             if c.tipo == "TIMER" and c.id in self.propio:
                 self.propio[c.id].datos.append(("PT", "CON", q.get("PT")))
                 if (self._numero(c, "PT") or 0.0) < 0:
@@ -207,7 +212,7 @@ class _Generador:
             if c.tipo in ("MAXIMO", "MINIMO") and c.params["ENTRADAS"].strip() not in list("2345678"):
                 self.error("%s: la cantidad de entradas va de 2 a 8" % c.id, c.id)
         for n in self.lugar:
-            if n not in usados and n not in ["EQ_" + k for k in self.q.guarda]:
+            if n not in usados and n not in ["EQ_" + k for k in self.q.propios]:
                 self.aviso("%s %s no se usa en el diagrama" % (self.lugar[n][0], n))
 
     def _mensaje(self, c, tipo=None):

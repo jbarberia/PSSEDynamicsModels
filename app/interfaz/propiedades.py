@@ -376,7 +376,7 @@ class DatosModelo(QDialog):
         for k in self.campos:
             for w in (self.campos[k], self.rotulos[k]):
                 w.setVisible(k in self._usados())
-        q = EQUIPOS[CLASES[self.clase.currentData()].equipo].guarda
+        q = EQUIPOS[CLASES[self.clase.currentData()].equipo].propios
         self.usar.setText("Los bloques los pueden usar como %s: no hace falta cargarlos otra vez en la planilla." % ", ".join("EQ_" + k for k in q))
         self.usar.setVisible(bool(q))
         t = NOTAS.get(self.clase.currentData(), "")

@@ -66,9 +66,11 @@ Lo que conviene saber (medido en las dos versiones):
 
 ## Datos del equipo
 
-PSSE no le pasa al modelo las barras de su rama o transformador. El editor las toma de «Datos del modelo… > Dónde se conecta» y las agrega como ICON al final del .dyr.
-En los bloques se usan como un ICON más, con los nombres `EQ_BARRA`, `EQ_BARRA2`, `EQ_BARRA3` y `EQ_ID`: no hace falta cargarlas otra vez en la planilla.
-Si el .dyr se corrige a mano, van los mismos valores en el primer renglón y en esos ICON.
+En ramas y transformadores el modelo lee las barras y el identificador del encabezado de su registro .dyr. En los bloques se usan como un ICON más, con los nombres
+`EQ_BARRA`, `EQ_BARRA2`, `EQ_BARRA3` y `EQ_ID`: no hace falta cargarlos en la planilla. Se escriben una sola vez, en «Datos del modelo… > Dónde se conecta» o en el .dyr.
+
+Los relés de línea (`EQ_BARRA`, `EQ_BARRA2`, `EQ_ID`) y las máquinas de inducción (`EQ_ID`) los llevan además como ICON al final del registro: si ese .dyr se corrige
+a mano, van los mismos valores en los dos lugares.
 
 ## Temporizadores
 

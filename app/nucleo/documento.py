@@ -465,11 +465,11 @@ class Documento:
         return o
 
     def icon_propios(self):
-        """Los ICON que agrega el generador con los datos del equipo que PSSE no le pasa al modelo: se pueden usar como los de la planilla."""
+        """Datos del equipo que los bloques pueden usar como si fueran ICON de la planilla."""
         if self.clase not in CLASES:              # el interior de un bloque
             return []
         q = EQUIPOS[CLASES[self.clase].equipo]
-        return [FilaIcon("EQ_" + k, self.lugar[k] if CAMPOS[k].clase == "barra" else "'%s'" % self.lugar[k], CAMPOS[k].titulo) for k in q.guarda]
+        return [FilaIcon("EQ_" + k, self.lugar[k] if CAMPOS[k].clase == "barra" else "'%s'" % self.lugar[k], CAMPOS[k].titulo) for k in q.propios]
 
     def guardar(self, ruta):
         temporal = ruta + ".tmp"
