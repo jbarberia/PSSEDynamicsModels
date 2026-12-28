@@ -32,7 +32,7 @@
     "ENTEROS": "",
     "DONDE": "AUTO",
     "CALCULO": "CALL WNDDAT(IB, JB, KB, CK, \"AMPS\", I, IERR)",
-    "INICIO": "",
+    "INICIO": "I=0",
     "PASO": "",
     "INVERSA": "",
     "SUBPROGRAMAS": ""
